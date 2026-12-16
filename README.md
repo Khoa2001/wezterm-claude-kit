@@ -9,7 +9,7 @@ Run several Claude Code sessions in WezTerm panes and see, at a glance, which on
 ## What you get
 
 - **Tab bar.** Each tab shows `repo:branch` and a dot for its busiest state. A tab that needs you turns rose. The right side shows how many sessions are waiting, working and idle, plus your 5-hour and 7-day usage. In a narrow window the counts become colored dots.
-- **Status line per pane.** Model, repo, branch, changed lines (`±N`), commits ahead (`↑N`) and context percent (green, amber, rose). With several panes in a tab, each gets a numbered badge in its own color. It shortens itself to fit narrow panes and always keeps the context percent.
+- **Status line per pane.** Repo, branch, changed lines (`±N`), commits ahead (`↑N`) and context percent (green, amber, rose). With several panes in a tab, each gets a numbered badge in its own color. It shortens itself to fit narrow panes and always keeps the context percent.
 - **Dimmed inactive panes.** Your focused pane stays bright. `⌘⇧D` turns the dimming off and on.
 - **Layouts.** One key opens a new tab with `claude` in every pane (2x2 or 4x2).
 - **Restore.** After a WezTerm restart, one key brings back your panes and resumes each Claude session.

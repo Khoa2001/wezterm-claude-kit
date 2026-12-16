@@ -1,21 +1,21 @@
 #!/bin/sh
 # Claude Code status line, one line per pane:
-#   N model  repo branch │ ±N ↑N │ pct
-# N is the pane number in a rounded solid block (only while the tab has several panes), model is its short name, dimmed.
+#   N repo branch │ ±N ↑N │ pct
+# N is the pane number in a rounded solid block (only while the tab has several panes).
 # Account usage (5h/7d) is not shown here; WezTerm shows it once.
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../lib/git-info.sh"
 
 input=$(cat)
 
-# --- model name and per-model theme ---
+# --- per-model repo/branch tint ---
 model_id=$(echo "$input" | jq -r '.model.id // ""' 2>/dev/null)
 case "$model_id" in
-  *opus*)   model_name="opus";   dir_color="38;2;251;164;200"; branch_color="38;2;200;110;220" ;;
-  *sonnet*) model_name="sonnet"; dir_color="38;2;250;204;110"; branch_color="38;2;230;130;70" ;;
-  *haiku*)  model_name="haiku";  dir_color="38;2;110;231;215"; branch_color="38;2;56;160;220" ;;
-  *fable*)  model_name="fable";  dir_color="38;2;196;181;253"; branch_color="38;2;129;140;248" ;;
-  *)        model_name="claude"; dir_color="38;2;76;208;222";  branch_color="38;2;192;103;222" ;;
+  *opus*)   dir_color="38;2;251;164;200"; branch_color="38;2;200;110;220" ;;
+  *sonnet*) dir_color="38;2;250;204;110"; branch_color="38;2;230;130;70" ;;
+  *haiku*)  dir_color="38;2;110;231;215"; branch_color="38;2;56;160;220" ;;
+  *fable*)  dir_color="38;2;196;181;253"; branch_color="38;2;129;140;248" ;;
+  *)        dir_color="38;2;76;208;222";  branch_color="38;2;192;103;222" ;;
 esac
 
 dir=$(echo "$input" | jq -r '.workspace.current_dir // .cwd // ""' 2>/dev/null)
@@ -117,10 +117,10 @@ cols=$(term_cols)
 case $cols in ''|*[!0-9]*) cols="" ;; esac
 if [ -n "$cols" ]; then
   avail=$(( cols - 2 ))
-  # width of: number, model, its trailing space, repo, branch (with its space), diff segment, percent segment
+  # width of: number, repo, branch (with its space), diff segment, percent segment
   fits() {
-    w=$(( num_w + ${#model_name} + 1 ))
-    [ -n "$name_txt" ] && w=$(( w + 1 + ${#name_txt} ))
+    w=$num_w
+    [ -n "$name_txt" ] && w=$(( w + ${#name_txt} ))
     [ "$show_branch" -eq 1 ] && [ -n "$branch_txt" ] && w=$(( w + 1 + ${#branch_txt} ))
     [ "$show_diff" -eq 1 ] && [ -n "$diff_plain" ] && w=$(( w + 3 + ${#diff_plain} ))
     [ -n "$pct" ] && w=$(( w + 3 + ${#pct} + 1 ))
@@ -132,11 +132,9 @@ if [ -n "$cols" ]; then
   fits || name_txt=$(cap "$name")
 fi
 
-# model name + repo + branch (repo falls back to the folder name outside a repo)
-sep
-printf "\033[38;2;156;162;175m%s\033[0m" "$model_name"
+# repo + branch (repo falls back to the folder name outside a repo)
 if [ -n "$name_txt" ]; then
-  printf "  "
+  sep
   printf "\033[1m\033[%sm%s\033[22m\033[0m" "$dir_color" "$name_txt"
   [ "$show_branch" -eq 1 ] && [ -n "$branch_txt" ] && printf " \033[%sm%s\033[0m" "$branch_color" "$branch_txt"
 fi
