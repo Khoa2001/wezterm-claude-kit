@@ -244,7 +244,12 @@ eq("preset steps are copies", logic.preset_steps("2x2")[2].size, 0.5)
 
 -- count_segments, right_segments
 local cs = { ["needs-you"] = 1, working = 2, idle = 0 }
-eq("count wide", logic.count_segments(cs, false)[1].text, "1 waiting · 2 working")
+eq("count wide text", joined(logic.count_segments(cs, false)), "1 waiting · 2 working")
+eq("count wide first", logic.count_segments(cs, false)[1].text, "1 waiting")
+eq("count wide first tone", logic.count_segments(cs, false)[1].tone, "needs-you")
+eq("count wide separator plain", logic.count_segments(cs, false)[2].tone, nil)
+eq("count wide second tone", logic.count_segments(cs, false)[3].tone, "working")
+eq("count wide empty", #logic.count_segments({ ["needs-you"] = 0, working = 0, idle = 0 }, false), 0)
 eq("count compact text", joined(logic.count_segments(cs, true)), "● 1  ● 2")
 eq("count compact first", logic.count_segments(cs, true)[1].text, "● 1")
 eq("count compact tone", logic.count_segments(cs, true)[1].tone, "needs-you")

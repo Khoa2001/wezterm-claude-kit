@@ -56,17 +56,16 @@ function M.counts(states)
 	return c
 end
 
+local STATE_ORDER = { "needs-you", "working", "idle" }
+local STATE_WORDS = { ["needs-you"] = "waiting", working = "working", idle = "idle" }
+
 -- "1 waiting · 2 working · 1 idle", zero counts omitted.
 function M.summary(counts)
 	local parts = {}
-	if counts["needs-you"] > 0 then
-		parts[#parts + 1] = counts["needs-you"] .. " waiting"
-	end
-	if counts.working > 0 then
-		parts[#parts + 1] = counts.working .. " working"
-	end
-	if counts.idle > 0 then
-		parts[#parts + 1] = counts.idle .. " idle"
+	for _, state in ipairs(STATE_ORDER) do
+		if counts[state] > 0 then
+			parts[#parts + 1] = counts[state] .. " " .. STATE_WORDS[state]
+		end
 	end
 	return table.concat(parts, " · ")
 end
@@ -316,25 +315,17 @@ function M.usage_text(lines, age_seconds, now_epoch)
 	return table.concat(parts)
 end
 
-local STATE_ORDER = { "needs-you", "working", "idle" }
-
--- Counts as colorable pieces. Wide: the plain summary. Compact: one colored
--- "● N" per state that has sessions.
+-- Counts as colorable pieces, one per state, toned by it. Wide: the words of
+-- the summary. Compact: a dot and a number.
 function M.count_segments(counts, compact)
-	if not compact then
-		local text = M.summary(counts)
-		if text == "" then
-			return {}
-		end
-		return { { text = text } }
-	end
 	local out = {}
 	for _, state in ipairs(STATE_ORDER) do
 		if counts[state] > 0 then
 			if #out > 0 then
-				out[#out + 1] = { text = "  " }
+				out[#out + 1] = { text = compact and "  " or " · " }
 			end
-			out[#out + 1] = { text = "● " .. counts[state], tone = state }
+			local text = compact and ("● " .. counts[state]) or (counts[state] .. " " .. STATE_WORDS[state])
+			out[#out + 1] = { text = text, tone = state }
 		end
 	end
 	return out
