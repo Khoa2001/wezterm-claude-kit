@@ -22,9 +22,10 @@ local COLORS = {
 	ok = "#98c379",
 	warn = "#f6c177",
 	hot = "#eb6f92",
+	-- Right status, same as the tab bar in docs/wezterm.example.lua.
+	bar_bg = "#100f17",
+	bar_fg = "#9492a5",
 }
--- Same palette as the tab bar in ~/.wezterm.lua.
-local BAR_BG, BAR_FG = "#100f17", "#9492a5"
 
 local function state_dir()
 	return os.getenv("SESSION_TRACKER_STATE_DIR") or ((os.getenv("HOME") or "") .. "/.claude/state/panes")
@@ -414,7 +415,10 @@ local function set_override(window, key, value)
 	window:set_config_overrides(overrides)
 end
 
-function M.setup(config)
+-- `palette` (optional) recolors the dots and the right status. Keys: "needs-you",
+-- working, idle, ok, warn, hot, bar_bg, bar_fg.
+function M.setup(config, palette)
+	COLORS = logic.merge_palette(COLORS, palette)
 	config.status_update_interval = 1000
 	config.inactive_pane_hsb = DIM_HSB
 
@@ -451,12 +455,12 @@ function M.setup(config)
 			pulse_flip[wid] = not pulse_flip[wid]
 			pcall(set_override, window, "status_update_interval", pulse_flip[wid] and 1000 or 1001)
 		end
-		local items = { { Background = { Color = BAR_BG } }, { Foreground = { Color = BAR_FG } }, { Text = " " } }
+		local items = { { Background = { Color = COLORS.bar_bg } }, { Foreground = { Color = COLORS.bar_fg } }, { Text = " " } }
 		for _, seg in ipairs(segs) do
-			items[#items + 1] = { Foreground = { Color = COLORS[seg.tone] or BAR_FG } }
+			items[#items + 1] = { Foreground = { Color = COLORS[seg.tone] or COLORS.bar_fg } }
 			items[#items + 1] = { Text = seg.text }
 		end
-		items[#items + 1] = { Foreground = { Color = BAR_FG } }
+		items[#items + 1] = { Foreground = { Color = COLORS.bar_fg } }
 		items[#items + 1] = { Text = " " }
 		window:set_right_status(wezterm.format(items))
 	end)
