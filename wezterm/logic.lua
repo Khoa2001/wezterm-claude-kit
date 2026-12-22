@@ -383,4 +383,18 @@ function M.right_status(summary, usage)
 	return table.concat(parts, " │ ")
 end
 
+-- Copy of `defaults` with each "#rrggbb" value of `palette` laid over it.
+-- Anything else is ignored, so a typo in a config cannot break the tab bar.
+function M.merge_palette(defaults, palette)
+	local out = {}
+	for key, value in pairs(defaults) do
+		local new = type(palette) == "table" and palette[key]
+		if type(new) == "string" and new:match("^#%x%x%x%x%x%x$") then
+			value = new
+		end
+		out[key] = value
+	end
+	return out
+end
+
 return M

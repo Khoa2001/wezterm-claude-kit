@@ -43,5 +43,8 @@ config.keys = {
 }
 
 tracker.setup(config) -- counts, usage, dimming, layouts, restore
+-- To match your theme, pass colors as a second argument, any of: ["needs-you"],
+-- working, idle, ok, warn, hot, bar_bg, bar_fg. For example:
+-- tracker.setup(config, { bar_bg = "#363537", bar_fg = "#c1bebb" })
 
 return config

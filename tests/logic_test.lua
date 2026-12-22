@@ -253,5 +253,16 @@ eq("right segs both", joined(logic.right_segments({ { text = "u" } }, { { text =
 eq("right segs no usage", joined(logic.right_segments({}, { { text = "c" } })), "c")
 eq("right segs no counts", joined(logic.right_segments({ { text = "u" } }, {})), "u")
 
+-- merge_palette
+local base = { idle = "#111111", bar_bg = "#222222" }
+eq("palette nil keeps default", logic.merge_palette(base, nil).idle, "#111111")
+eq("palette not a table keeps default", logic.merge_palette(base, "x").idle, "#111111")
+eq("palette override", logic.merge_palette(base, { idle = "#AbCdEf" }).idle, "#AbCdEf")
+eq("palette partial keeps rest", logic.merge_palette(base, { idle = "#abcdef" }).bar_bg, "#222222")
+eq("palette bad value ignored", logic.merge_palette(base, { idle = "red", bar_bg = 5 }).idle, "#111111")
+eq("palette non-string ignored", logic.merge_palette(base, { bar_bg = 5 }).bar_bg, "#222222")
+eq("palette unknown key dropped", logic.merge_palette(base, { nope = "#abcdef" }).nope, nil)
+eq("palette leaves defaults alone", base.idle, "#111111")
+
 print(("%d passed, %d failed"):format(passes, fails))
 os.exit(fails == 0 and 0 or 1)
