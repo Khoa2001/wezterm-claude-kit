@@ -10,6 +10,7 @@ Run several Claude Code sessions in WezTerm panes and see, at a glance, which on
 
 - **Tab bar.** Each tab shows `repo:branch` and a dot for its busiest state. A tab that needs you turns rose. The right side shows how many sessions are waiting, working and idle, plus your 5-hour and 7-day usage. In a narrow window the counts become colored dots.
 - **Status line per pane.** Repo, branch, changed lines (`±N`), commits ahead (`↑N`) and context percent (green, amber, rose). With several panes in a tab, each gets a numbered badge in its own color. It shortens itself to fit narrow panes and always keeps the context percent.
+- **A sound when a session needs you.** Four quick kalimba notes for a permission prompt, a question, a plan to approve, an input form or a failed turn. A finished turn stays silent. See [Settings](#settings) to change it or turn it off.
 - **Dimmed inactive panes.** Your focused pane stays bright. `⌘⇧D` turns the dimming off and on.
 - **Layouts.** One key opens a new tab with `claude` in every pane (2x2 or 4x2).
 - **Restore.** After a WezTerm restart, one key brings back your panes and resumes each Claude session.
@@ -18,7 +19,7 @@ Run several Claude Code sessions in WezTerm panes and see, at a glance, which on
 | --- | --- |
 | green | idle: the session finished its turn |
 | yellow | working |
-| rose tab | needs you: a permission prompt or a question |
+| rose tab | needs you: a permission prompt, a question, a plan to approve, an MCP input form or a failed turn |
 
 ![Anatomy of the status line, the context percent at 7, 62 and 91 percent, and how the line shortens in a narrow pane.](docs/img/statusline.svg)
 
@@ -53,9 +54,21 @@ bash install.sh
 
 To remove everything, run `bash uninstall.sh`. It backs up `settings.json` again and removes only this kit's entries. Delete the lines you added to `~/.wezterm.lua` by hand.
 
+## Settings
+
+All optional. Set them in the `env` block of `~/.claude/settings.json`.
+
+| Variable | What it does |
+| --- | --- |
+| `SESSION_TRACKER_SOUND_NEEDS` | Sound file when a session needs you. Empty turns it off. Default: `sounds/needs-you.wav` in this repo. |
+| `SESSION_TRACKER_SOUND_VOLUME` | Volume, where `1` is the file's own level. Default: `1`. |
+| `SESSION_TRACKER_PLAYER` | Program that plays it, called as `<player> -v <volume> <file>`. Default: `afplay`. |
+
 ## Good to know
 
-- **"Needs you" means a permission prompt or a question.** A turn that ends with a plain question in text looks idle.
+- **A turn that ends with a plain question in text** looks idle and makes no sound. Approving a plan in the `/plan` sidebar makes no sound either.
+- **The sound plays for every pane**, even the one you look at. The rose tab shows which one it was.
+- **A prompt can ring twice** if you keep typing in its pane for 30 seconds or more. A sandbox network prompt or an input form rings about 6 seconds late, and a sandbox prompt within 30 seconds of another ring stays silent. A call that Claude Code denies without asking you can ring too.
 - **Pressing Esc mid-turn** can leave a pane yellow until its next event.
 - **Usage shows `n/a`** when the numbers are older than 15 minutes.
 - **Layouts open a new tab**, since WezTerm cannot reshape live panes. Restore opens new windows with even pane sizes; close WezTerm's empty startup window. Non-Claude panes come back as plain shells.
@@ -63,14 +76,14 @@ To remove everything, run `bash uninstall.sh`. It backs up `settings.json` again
 
 ## How it works
 
-![Claude hooks write one small file per pane. The status line and the WezTerm tab bar read those files.](docs/img/how-it-works.svg)
+![Claude hooks write one small file per pane and play a sound when a session needs you. The status line and the WezTerm tab bar read those files.](docs/img/how-it-works.svg)
 
-Claude Code runs a hook script on events such as a prompt, a tool call, a permission request and the end of a turn. The script writes one file per WezTerm pane, named after the pane's id. The tab bar reads them all. The status line shows live git and the context percent, and only needs its pane number from WezTerm. Every part fails quietly: if something goes wrong you see less, never a broken terminal.
+Claude Code runs a hook script on events such as a prompt, a tool call, a permission request and the end of a turn. The script writes one file per WezTerm pane, named after the pane's id, and plays the sound when a session needs you. The tab bar reads them all. The status line shows live git and the context percent, and only needs its pane number from WezTerm. Every part fails quietly: if something goes wrong you see less, never a broken terminal.
 
 <details>
 <summary>Technical details</summary>
 
-- **State file:** `~/.claude/state/panes/<WEZTERM_PANE>.json` with `{"state","repo","branch","cwd","session_id","ts","since"}`. States: `working`, `needs-you`, `idle`. `since` is when the pane entered its state. Files are wiped at WezTerm startup, because pane ids restart.
+- **State file:** `~/.claude/state/panes/<WEZTERM_PANE>.json` with `{"state","repo","branch","cwd","session_id","ts","since"}`. States: `working`, `needs-you`, `idle`. `since` is when the pane entered its state. `<WEZTERM_PANE>.rang` next to it holds the time of the last ring. Files are wiped at WezTerm startup, because pane ids restart.
 - **Hook events:** `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SessionStart`, `SessionEnd`. Subagent events are ignored except permission prompts and notifications.
 - **Status line:** `statusline/statusline-command.sh`. Git data is live; the ahead count compares with `origin`'s default branch and never runs `git fetch`. Pane width comes from the first parent process with a terminal, read with `stty`.
 - **Pane numbers:** WezTerm writes `<WEZTERM_PANE>.pos` next to the state files while a tab has several panes.

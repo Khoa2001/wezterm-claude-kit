@@ -1,9 +1,20 @@
 #!/bin/sh
 # Claude Code hook: records this WezTerm pane's session state in
-# <state dir>/<WEZTERM_PANE>.json. Never fails loudly: always exits 0.
+# <state dir>/<WEZTERM_PANE>.json, and plays a short sound when the session asks
+# for the user. Never fails loudly: always exits 0.
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../lib/git-info.sh"
+
+# Play a sound file. Runs detached so a slow player never delays Claude; an
+# empty file name disables it, SESSION_TRACKER_PLAYER swaps afplay.
+play_sound() {
+  sound=$1
+  [ -n "$sound" ] || return 0
+  player=${SESSION_TRACKER_PLAYER:-afplay}
+  command -v "$player" >/dev/null 2>&1 || return 0
+  ( "$player" -v "${SESSION_TRACKER_SOUND_VOLUME:-1}" "$sound" </dev/null >/dev/null 2>&1 & )
+}
 
 main() {
   [ -n "${WEZTERM_PANE:-}" ] || return 0
@@ -27,17 +38,29 @@ EOF
     esac
   fi
 
+  # Each new ask rings, even when the pane is still needs-you: a denied prompt
+  # or plan sends no event that clears that state.
+  ring=
   case "$event" in
     PreToolUse)
       case "$tool" in
-        AskUserQuestion|ExitPlanMode) state=needs-you ;;
+        AskUserQuestion|ExitPlanMode) state=needs-you ring=1 ;;
         *) state=working ;;
       esac ;;
     UserPromptSubmit|PostToolUse|PostToolUseFailure) state=working ;;
-    PermissionRequest|StopFailure) state=needs-you ;;
+    PermissionRequest)
+      state=needs-you
+      # The main agent's question tools already rang at PreToolUse. Subagent
+      # PreToolUse events are dropped above, so those ring here.
+      case "$agent:$tool" in
+        :AskUserQuestion|:ExitPlanMode) ;;
+        *) ring=1 ;;
+      esac ;;
+    StopFailure) state=needs-you ring=1 ;;
     Notification)
       case "$ntype" in
-        permission_prompt) state=needs-you ;;
+        permission_prompt) state=needs-you ring=late ;;
+        elicitation_dialog|elicitation_url_dialog) state=needs-you ring=1 ;;
         *) return 0 ;;
       esac ;;
     Stop|SessionStart) state=idle ;;
@@ -48,14 +71,15 @@ EOF
   dir=${SESSION_TRACKER_STATE_DIR:-$HOME/.claude/state/panes}
   mkdir -p "$dir" 2>/dev/null || return 0
   file="$dir/$WEZTERM_PANE.json"
+  rang_file="$dir/$WEZTERM_PANE.rang"
 
   if [ "$state" = end ]; then
-    rm -f "$file"
+    rm -f "$file" "$rang_file"
     return 0
   fi
 
   if [ "$event" = SessionStart ]; then
-    find "$dir" -maxdepth 1 -name '*.json' -mtime +7 -delete 2>/dev/null
+    find "$dir" -maxdepth 1 \( -name '*.json' -o -name '*.rang' \) -mtime +7 -delete 2>/dev/null
   fi
 
   # Remember when the pane entered its current state: keep the old `since`
@@ -69,6 +93,18 @@ EOF
   since=$now
   [ "$old_state" = "$state" ] && [ -n "$old_since" ] && since=$old_since
 
+  # A permission_prompt Notification comes about 6 s after its PermissionRequest,
+  # which already rang. Alone (a sandbox network prompt) it is the only signal.
+  # The last ring has its own file, which only ringing events write: a tool hook
+  # running at the same moment rewrites the state file and would lose it there.
+  if [ "$ring" = late ]; then
+    rang=$(cat "$rang_file" 2>/dev/null)
+    # A leading zero would make the arithmetic fail.
+    case $rang in ''|*[!0-9]*|0*) rang=0 ;; esac
+    # A ring time in the future means the clock was set back: ignore it.
+    [ "$rang" -le "$now" ] && [ $((now - rang)) -lt 30 ] && ring=
+  fi
+
   repo=$(git_repo_name "$cwd")
   branch=$(git_branch "$cwd")
   tmp=$(mktemp "$dir/.tmp.XXXXXX" 2>/dev/null) || return 0
@@ -77,9 +113,15 @@ EOF
        --arg ts "$now" --arg since "$since" \
        '{state:$state, repo:$repo, branch:$branch, cwd:$cwd, session_id:$sid, ts:($ts|tonumber), since:($since|tonumber)}' \
        > "$tmp" 2>/dev/null; then
-    mv -f "$tmp" "$file" 2>/dev/null || rm -f "$tmp"
+    mv -f "$tmp" "$file" 2>/dev/null || { rm -f "$tmp"; return 0; }
   else
     rm -f "$tmp"
+    return 0
+  fi
+
+  if [ -n "$ring" ]; then
+    printf '%s\n' "$now" 2>/dev/null > "$rang_file"
+    play_sound "${SESSION_TRACKER_SOUND_NEEDS-$HERE/../sounds/needs-you.wav}"
   fi
 }
 

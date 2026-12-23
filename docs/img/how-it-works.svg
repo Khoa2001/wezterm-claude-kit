@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 280" font-family="Menlo, 'DejaVu Sans Mono', 'JetBrains Mono', monospace" role="img" aria-label="How it works: Claude hooks write one small state file per WezTerm pane; the status line and the WezTerm tab bar read those files">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 280" font-family="Menlo, 'DejaVu Sans Mono', 'JetBrains Mono', monospace" role="img" aria-label="How it works: Claude hooks write one small state file per WezTerm pane; the status line and the WezTerm tab bar read those files; the hooks also play a sound when a session needs you">
 <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7f7c8f"/></marker></defs>
 <rect width="1000" height="280" rx="12" fill="#191724"/>
 <rect x="24" y="30" width="260" height="172" rx="8" fill="#1f1d2e" stroke="#757477"/><text x="38" y="54" fill="#e0def4" font-size="13" font-weight="bold" text-anchor="start" xml:space="preserve">1. Claude sessions</text><text x="38" y="72" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">one per pane, own worktree</text>
@@ -23,6 +23,6 @@
 <line x1="632" y1="163" x2="704" y2="163" stroke="#7f7c8f" stroke-width="1.5" marker-end="url(#ah)"/>
 <rect x="706" y="30" width="270" height="82" rx="8" fill="#1f1d2e" stroke="#757477"/><text x="720" y="54" fill="#e0def4" font-size="13" font-weight="bold" text-anchor="start" xml:space="preserve">3a. Status line</text><text x="720" y="72" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">repo, branch, changes, context</text>
 <rect x="706" y="120" width="270" height="82" rx="8" fill="#1f1d2e" stroke="#757477"/><text x="720" y="144" fill="#e0def4" font-size="13" font-weight="bold" text-anchor="start" xml:space="preserve">3b. WezTerm tab bar</text><text x="720" y="162" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">dots, rose tint, counts, usage</text>
-<text x="24" y="238" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">The hooks only write the files, and the WezTerm tab bar reads them. The status line</text>
-<text x="24" y="256" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">reads live git and its pane number. Nothing runs in the background.</text>
+<text x="24" y="238" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">The hooks write the files and play a sound when a session needs you. The WezTerm tab bar reads the files.</text>
+<text x="24" y="256" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">The status line reads live git and its pane number. Nothing runs in the background.</text>
 </svg>
