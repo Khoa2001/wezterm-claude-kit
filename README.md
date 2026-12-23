@@ -61,7 +61,7 @@ All optional. Set them in the `env` block of `~/.claude/settings.json`.
 | Variable | What it does |
 | --- | --- |
 | `SESSION_TRACKER_SOUND_NEEDS` | Sound file when a session needs you. Empty turns it off. Default: `sounds/needs-you.wav` in this repo. |
-| `SESSION_TRACKER_SOUND_VOLUME` | Volume, where `1` is the file's own level. Default: `1`. |
+| `SESSION_TRACKER_SOUND_VOLUME` | Volume, where `1` is the file's own level. Default: `0.4`. |
 | `SESSION_TRACKER_PLAYER` | Program that plays it, called as `<player> -v <volume> <file>`. Default: `afplay`. |
 
 ## Good to know

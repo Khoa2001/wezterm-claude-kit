@@ -13,7 +13,7 @@ play_sound() {
   [ -n "$sound" ] || return 0
   player=${SESSION_TRACKER_PLAYER:-afplay}
   command -v "$player" >/dev/null 2>&1 || return 0
-  ( "$player" -v "${SESSION_TRACKER_SOUND_VOLUME:-1}" "$sound" </dev/null >/dev/null 2>&1 & )
+  ( "$player" -v "${SESSION_TRACKER_SOUND_VOLUME:-0.4}" "$sound" </dev/null >/dev/null 2>&1 & )
 }
 
 main() {

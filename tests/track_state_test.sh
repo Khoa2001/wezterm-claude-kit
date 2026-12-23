@@ -357,7 +357,7 @@ test_default_sound_and_volume() {
   unset SESSION_TRACKER_SOUND_NEEDS SESSION_TRACKER_SOUND_VOLUME
   fire PermissionRequest
   wait_for "$P/played"
-  assert_eq "kit sound at full volume" "-v 1 $(cd "$HERE/.." && pwd)/hooks/../sounds/needs-you.wav" "$(cat "$P/played" 2>/dev/null)"
+  assert_eq "kit sound, turned down" "-v 0.4 $(cd "$HERE/.." && pwd)/hooks/../sounds/needs-you.wav" "$(cat "$P/played" 2>/dev/null)"
   assert_file_exists "sound file ships with the kit" "$HERE/../sounds/needs-you.wav"
 }
 

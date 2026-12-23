@@ -9,7 +9,7 @@ With several panes running, a waiting session is easy to miss. The kit had sound
 ## Goals
 
 - One audible signal per ask: permission prompt, question, plan approval, MCP input form, failed turn.
-- Short and pleasant: `sounds/needs-you.wav`, four kalimba notes in 1 s, made for this kit. The owner tried the macOS sounds (Tink was the first pick), plain beeps and ten made-up sounds, and chose this one. File, volume and player can be changed.
+- Short and pleasant: `sounds/needs-you.wav`, four kalimba notes in 0.65 s, made for this kit. The owner tried the macOS sounds (Tink was the first pick), plain beeps and ten made-up sounds, and chose this one. File, volume and player can be changed.
 
 ## Non-goals
 
