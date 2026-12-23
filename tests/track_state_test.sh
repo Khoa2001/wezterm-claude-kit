@@ -3,6 +3,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/lib.sh"
 HOOK="$HERE/../hooks/track-state.sh"
 
+# Never play real sounds from tests; sound tests opt in.
+export SESSION_TRACKER_SOUND_NEEDS=""
+
 # fire EVENT [EXTRA_JSON_FIELDS]
 # Pipes a hook payload into the hook. Uses $SD as state dir, $CWD (default $PWD),
 # pane 7 unless NOPANE is set.
@@ -204,6 +207,202 @@ test_since_with_corrupt_old_file() {
   assert_eq "since numeric" 1 "$([ "$(since)" -gt 100 ] && echo 1 || echo 0)"
 }
 
+# fake_player DIR -> writes DIR/player (logs its args to DIR/played) and prints its path
+fake_player() {
+  printf '#!/bin/sh\necho "$@" >> "%s/played"\n' "$1" > "$1/player"
+  chmod +x "$1/player"
+  echo "$1/player"
+}
+
+# sound_setup -> fresh state dir $SD, player dir $P, and a fake player in use
+sound_setup() {
+  SD=$(new_tmp); P=$(new_tmp)
+  export SESSION_TRACKER_PLAYER=$(fake_player "$P") SESSION_TRACKER_SOUND_NEEDS=/x/need.aiff
+}
+
+# wait_for PATH -> true once PATH exists (up to ~10s)
+wait_for() {
+  i=0
+  while [ "$i" -lt 100 ]; do
+    [ -e "$1" ] && return 0
+    sleep 0.1; i=$((i + 1))
+  done
+  return 1
+}
+
+count() { if [ -e "$P/played" ]; then wc -l < "$P/played" | tr -d ' '; else echo 0; fi; }
+
+# rings EXPECTED -> how many times the fake player ran. The player is detached:
+# wait up to 10 s for the expected count, then a moment more to catch extra rings.
+rings() {
+  i=0
+  while [ "$(count)" -lt "$1" ] && [ "$i" -lt 100 ]; do
+    sleep 0.1; i=$((i + 1))
+  done
+  sleep 0.5
+  count
+}
+
+question='"tool_name":"AskUserQuestion"'
+plan='"tool_name":"ExitPlanMode"'
+bash_tool='"tool_name":"Bash"'
+prompt_note='"notification_type":"permission_prompt"'
+
+test_each_ask_rings() {
+  for args in "PermissionRequest|$bash_tool" "PreToolUse|$question" "PreToolUse|$plan" "StopFailure|" \
+    "Notification|$prompt_note" 'Notification|"notification_type":"elicitation_dialog"' \
+    'Notification|"notification_type":"elicitation_url_dialog"'; do
+    sound_setup
+    fire "${args%%|*}" "${args#*|}"
+    assert_eq "one ring: $args" 1 "$(rings 1)"
+    assert_eq "needs-you: $args" needs-you "$(state)"
+  done
+}
+
+test_permission_and_its_notification_ring_once() {
+  for between in "" PostToolUse Stop; do
+    sound_setup
+    fire PermissionRequest "$bash_tool"
+    [ -n "$between" ] && fire "$between"
+    fire Notification "$prompt_note"
+    assert_eq "one ring with [$between] between" 1 "$(rings 1)"
+  done
+}
+
+test_question_rings_once() {
+  for tool in "$question" "$plan"; do
+    sound_setup
+    fire PreToolUse "$tool"
+    fire PermissionRequest "$tool"
+    fire Notification "$prompt_note"
+    assert_eq "one ring: $tool" 1 "$(rings 1)"
+  done
+}
+
+# A denied prompt or plan sends no event that clears needs-you.
+test_new_ask_rings_while_still_needs_you() {
+  sound_setup
+  fire PreToolUse "$plan"; fire PreToolUse "$plan"
+  assert_eq "plan shown again" 2 "$(rings 2)"
+  sound_setup
+  fire PermissionRequest "$bash_tool"; fire PreToolUse "$question"
+  assert_eq "question after a denied prompt" 2 "$(rings 2)"
+  sound_setup
+  fire PermissionRequest "$bash_tool"; fire StopFailure
+  assert_eq "failed turn after a denied prompt" 2 "$(rings 2)"
+  sound_setup
+  fire PermissionRequest "$bash_tool,\"agent_id\":\"a1\""
+  fire PermissionRequest "$bash_tool,\"agent_id\":\"a1\""
+  assert_eq "second subagent prompt" 2 "$(rings 2)"
+}
+
+test_subagent_question_permission_rings() {
+  sound_setup
+  fire PermissionRequest "$question,\"agent_id\":\"a1\""
+  assert_eq "subagent question tool" 1 "$(rings 1)"
+}
+
+test_notification_window() {
+  now=$(date +%s)
+  sound_setup
+  echo "$((now - 10))" > "$SD/7.rang"
+  fire Notification "$prompt_note"
+  assert_eq "ring 10 s ago mutes" 0 "$(rings 0)"
+  for at in $((now - 35)) $((now + 1000)); do
+    sound_setup
+    echo "$at" > "$SD/7.rang"
+    fire Notification "$prompt_note"
+    assert_eq "ring at now$((at - now)) does not mute" 1 "$(rings 1)"
+  done
+  for bad in junk 0999980 12.5 089 -4 ""; do
+    sound_setup
+    echo "$bad" > "$SD/7.rang"
+    fire Notification "$prompt_note"; rc=$?
+    assert_eq "exit 0 with rang [$bad]" 0 "$rc"
+    assert_eq "rings with rang [$bad]" 1 "$(rings 1)"
+  done
+}
+
+# A tool hook that started before the ring may save its state after it.
+test_overlapping_tool_hook_does_not_lose_the_ring() {
+  sound_setup
+  fire PreToolUse "$bash_tool"
+  cp "$SD/7.json" "$P/before.json"
+  fire PermissionRequest "$bash_tool"
+  cp "$P/before.json" "$SD/7.json"
+  fire Notification "$prompt_note"
+  assert_eq "one ring" 1 "$(rings 1)"
+}
+
+test_sessionend_removes_ring_time() {
+  sound_setup
+  fire PermissionRequest
+  assert_file_exists "ring time saved" "$SD/7.rang"
+  fire SessionEnd
+  assert_file_missing "ring time removed" "$SD/7.rang"
+}
+
+test_other_events_are_silent() {
+  sound_setup
+  for ev in SessionStart UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure Stop SessionEnd; do
+    fire "$ev" "$bash_tool"
+  done
+  fire Notification '"notification_type":"idle_prompt"'
+  fire PreToolUse "$question,\"agent_id\":\"a1\""
+  assert_eq "no ring" 0 "$(rings 0)"
+}
+
+test_default_sound_and_volume() {
+  sound_setup
+  unset SESSION_TRACKER_SOUND_NEEDS SESSION_TRACKER_SOUND_VOLUME
+  fire PermissionRequest
+  wait_for "$P/played"
+  assert_eq "kit sound, turned down" "-v 0.4 $(cd "$HERE/.." && pwd)/hooks/../sounds/needs-you.wav" "$(cat "$P/played" 2>/dev/null)"
+  assert_file_exists "sound file ships with the kit" "$HERE/../sounds/needs-you.wav"
+}
+
+test_custom_sound_and_volume() {
+  sound_setup
+  export SESSION_TRACKER_SOUND_VOLUME=0.2
+  fire PermissionRequest
+  wait_for "$P/played"
+  assert_eq "custom" "-v 0.2 /x/need.aiff" "$(cat "$P/played" 2>/dev/null)"
+}
+
+test_empty_sound_disables_it() {
+  sound_setup
+  export SESSION_TRACKER_SOUND_NEEDS=""
+  fire PermissionRequest
+  assert_eq "disabled" 0 "$(rings 0)"
+}
+
+test_missing_player_is_harmless() {
+  sound_setup
+  export SESSION_TRACKER_PLAYER=/nonexistent/player
+  out=$(fire PermissionRequest 2>&1); rc=$?
+  assert_eq "exit 0" 0 "$rc"
+  assert_eq "prints nothing" "" "$out"
+  assert_eq "state still written" needs-you "$(state)"
+}
+
+test_slow_player_does_not_block_the_hook() {
+  sound_setup
+  printf '#!/bin/sh\nsleep 10\n' > "$P/player"
+  start=$(date +%s)
+  out=$(fire PermissionRequest)
+  elapsed=$(( $(date +%s) - start ))
+  assert_eq "hook returns fast" 1 "$([ "$elapsed" -lt 8 ] && echo 1 || echo 0)"
+}
+
+test_unsaved_state_is_silent() {
+  sound_setup
+  chmod 500 "$SD"
+  fire PermissionRequest; rc=$?
+  chmod 700 "$SD"
+  assert_eq "exit 0" 0 "$rc"
+  assert_eq "no ring" 0 "$(rings 0)"
+}
+
 for t in test_maps_working_events test_maps_needs_you_events \
   test_notification_other_type_keeps_state test_stop_and_sessionstart_are_idle \
   test_sessionend_removes_file test_subagent_event_ignored_after_stop \
@@ -218,4 +417,18 @@ for t in test_maps_working_events test_maps_needs_you_events \
   test_since_without_old_field_is_now test_since_with_corrupt_old_file; do
   ( "$t" )
 done
+
+# These wait on a detached player, so they run side by side.
+for t in test_each_ask_rings test_permission_and_its_notification_ring_once \
+  test_question_rings_once test_new_ask_rings_while_still_needs_you \
+  test_subagent_question_permission_rings test_notification_window \
+  test_overlapping_tool_hook_does_not_lose_the_ring \
+  test_sessionend_removes_ring_time \
+  test_other_events_are_silent test_default_sound_and_volume \
+  test_custom_sound_and_volume test_empty_sound_disables_it \
+  test_missing_player_is_harmless test_slow_player_does_not_block_the_hook \
+  test_unsaved_state_is_silent; do
+  ( "$t" ) &
+done
+wait
 finish

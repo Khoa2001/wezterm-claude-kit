@@ -16,13 +16,13 @@ bash install.sh [--home DIR]       # hooks + status line into DIR/.claude/settin
 bash uninstall.sh [--home DIR]
 ```
 
-Needs `jq`, `git` and `luajit` (no `lua`, `bats` or `shellcheck`). A test file runs all its tests; there is no per-test selector, so to isolate one, temporarily trim the `for t in ...` list at the bottom of the file. Test files are plain sh built on `tests/lib.sh` (`assert_eq`, `assert_contains`, `new_tmp`, `strip_ansi`, `finish`).
+Needs `jq`, `git` and `luajit` (no `lua`, `bats` or `shellcheck`). A test file runs all its tests; there is no per-test selector, so to isolate one, temporarily trim the `for t in ...` lists at the bottom of the file. Test files are plain sh built on `tests/lib.sh` (`assert_eq`, `assert_contains`, `new_tmp`, `strip_ansi`, `finish`).
 
 ## Architecture
 
 Claude hooks write per-pane state files, and two readers render them. No daemon.
 
-- `hooks/track-state.sh`: registered for ten hook events. Maps the event to `working`, `needs-you` or `idle` and writes `$SESSION_TRACKER_STATE_DIR/<WEZTERM_PANE>.json` (default `~/.claude/state/panes`). Subagent events (`agent_id` present) are dropped, except `PermissionRequest` and `Notification`, which still mean the pane needs the user.
+- `hooks/track-state.sh`: registered for ten hook events. Maps the event to `working`, `needs-you` or `idle` and writes `$SESSION_TRACKER_STATE_DIR/<WEZTERM_PANE>.json` (default `~/.claude/state/panes`). Also plays `sounds/needs-you.wav` on each new ask (permission prompt, question tool, MCP elicitation, `StopFailure`), never on `Stop`. It rings per event, not per state change, because a denied prompt leaves the pane in `needs-you`. A `permission_prompt` notification is muted for 30 seconds after any ring, since it usually repeats a `PermissionRequest`. The ring time sits in its own `<WEZTERM_PANE>.rang` file, because parallel tool hooks overwrite each other's state file. Subagent events (`agent_id` present) are dropped, except `PermissionRequest` and `Notification`, which still mean the pane needs the user.
 - `hooks/ultracave-check.sh`: `Stop` hook. Scores `last_assistant_message` (transcript is fallback, it lags at Stop time) for filler phrases, article density and hard words (9+ letters not in `hooks/words/common.txt` or `tech.txt`, or in a banned list; non-English replies skipped). On fail it blocks once with a rewrite reason. If the rewrite also fails (`stop_hook_active`), it writes a flag file under `$SESSION_TRACKER_ULTRACAVE_DIR` (default `~/.claude/state/ultracave/<session_id>`) instead of blocking again. Tune the word lists there when a good reply gets blocked.
 - `hooks/ultracave-remind.sh`: `UserPromptSubmit` hook. Injects an "ultracave + basic English" rule on every prompt, plus why the last reply failed when the flag exists (then deletes it).
 - `hooks/ultracave-nudge.sh`: `PostToolUse` hook. Every Nth tool call of a session (`SESSION_TRACKER_ULTRACAVE_EVERY`, default 8) injects a short "ultracave still on" reminder; `ultracave-remind.sh` resets the counter on each prompt.
@@ -40,6 +40,7 @@ Claude hooks write per-pane state files, and two readers render them. No daemon.
 - Hooks must always exit 0 and never print to stdout or block (Claude waits on them). Failure must mean "shows nothing". One deliberate exception: `ultracave-check.sh` prints a `decision: block` once per reply (guarded by `stop_hook_active`, so no loop).
 - A Lua error inside `format-tab-title` breaks the whole tab bar. Wrap new runtime code in `pcall`, and keep the `pcall(require, "tracker")` stub in `~/.wezterm.lua`.
 - The status line runs on every refresh, so keep its git calls few and never `git fetch`.
+- Tests must not play real sounds: `tests/track_state_test.sh` exports `SESSION_TRACKER_SOUND_NEEDS=""`, and sound tests set a fake `SESSION_TRACKER_PLAYER`. User settings: `SESSION_TRACKER_SOUND_NEEDS`, `SESSION_TRACKER_SOUND_VOLUME`, `SESSION_TRACKER_PLAYER`.
 - Test-facing env overrides: `SESSION_TRACKER_STATE_DIR`, `SESSION_TRACKER_USAGE_CACHE`, `SESSION_TRACKER_COLS` (status line width).
 - `install.sh` installs hook commands guarded with `if [ -f ... ]` so a moved folder degrades quietly. `uninstall.sh` finds its entries by the substring `wezterm-claude-kit/hooks/track-state.sh` (and the same for the other hooks and `statusline`), or by its own checkout path, which is what makes it work in a git worktree. Keep that path segment stable.
 
