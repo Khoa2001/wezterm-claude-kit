@@ -8,18 +8,19 @@ Run several Claude Code sessions in WezTerm panes and see, at a glance, which on
 
 ## What you get
 
-- **Tab bar.** Each tab shows `repo:branch` and a dot for its busiest state. A tab that needs you turns rose. The right side shows how many sessions are waiting, working and idle, plus your 5-hour and 7-day usage. In a narrow window the counts become colored dots.
+- **Tab bar.** Each tab shows `repo:branch` and a dot for its busiest state. A tab that needs you turns rose. A tab whose session finished a turn you have not looked at yet gets a green check mark, until you open it. The right side shows how many sessions are waiting, working, done (finished, not looked at) and idle, plus your 5-hour and 7-day usage. In a narrow window the counts become colored dots, and done becomes a check mark.
 - **Status line per pane.** Repo, branch, changed lines (`±N`), commits ahead (`↑N`) and context percent (green, amber, rose). With several panes in a tab, each gets a numbered badge in its own color. It shortens itself to fit narrow panes and always keeps the context percent.
-- **A sound when a session needs you.** Four quick kalimba notes for a permission prompt, a question, a plan to approve, an input form or a failed turn. A finished turn stays silent. See [Settings](#settings) to change it or turn it off.
+- **A sound when a session needs you.** Four quick kalimba notes for a permission prompt, a question, a plan to approve, an input form, a failed turn or a turn that ends with a question to you. A turn that just finishes stays silent. See [Settings](#settings) to change it or turn it off.
 - **Dimmed inactive panes.** Your focused pane stays bright. `⌘⇧D` turns the dimming off and on.
 - **Layouts.** One key opens a new tab with `claude` in every pane (2x2 or 4x2).
 - **Restore.** After a WezTerm restart, one key brings back your panes and resumes each Claude session.
 
 | Dot | Meaning |
 | --- | --- |
-| green | idle: the session finished its turn |
+| green | idle: the session finished its turn, or you stopped it |
+| green check mark | done: it finished a turn you have not looked at yet |
 | yellow | working |
-| rose tab | needs you: a permission prompt, a question, a plan to approve, an MCP input form or a failed turn |
+| rose tab | needs you: a permission prompt, a question, a plan to approve, an MCP input form, a failed turn or a reply that ends with a question |
 
 ![Anatomy of the status line, the context percent at 7, 62 and 91 percent, and how the line shortens in a narrow pane.](docs/img/statusline.svg)
 
@@ -66,10 +67,11 @@ All optional. Set them in the `env` block of `~/.claude/settings.json`.
 
 ## Good to know
 
-- **A turn that ends with a plain question in text** looks idle and makes no sound. Approving a plan in the `/plan` sidebar makes no sound either.
+- **A turn that ends with a question** turns the tab rose and rings, when a question mark ends one of the last three lines of the reply. A question without a question mark looks idle, and a question that needs no answer rings too. Approving a plan in the `/plan` sidebar makes no sound.
+- **The check mark goes away when you look**: every pane of the tab you have open in the focused window counts as seen, or only the zoomed pane when one is zoomed. A session gets no check mark while it has a background task (an agent, a monitor and so on, but not a plain shell command) or a scheduled wakeup.
 - **The sound plays for every pane**, even the one you look at. The rose tab shows which one it was.
 - **A prompt can ring twice** if you keep typing in its pane for 30 seconds or more. A sandbox network prompt or an input form rings about 6 seconds late, and a sandbox prompt within 30 seconds of another ring stays silent. A call that Claude Code denies without asking you can ring too.
-- **Pressing Esc mid-turn** can leave a pane yellow until its next event.
+- **Pressing Esc mid-turn** turns the pane idle, with no check mark. This needs Claude Code 2.1.335 or later, and a new run of `install.sh` if you installed the kit before this was added. Without them the pane stays yellow until its next event.
 - **Usage shows `n/a`** when the numbers are older than 15 minutes.
 - **Layouts open a new tab**, since WezTerm cannot reshape live panes. Restore opens new windows with even pane sizes; close WezTerm's empty startup window. Non-Claude panes come back as plain shells.
 - **`install.sh` also adds three small hooks** that keep Claude's replies in the terse "ultracave" style: one blocks a wordy or non-basic-English reply once so Claude rewrites it (a second miss only sets a flag, so it never loops), one restates the rule on every prompt, one nudges every 8th tool call (`SESSION_TRACKER_ULTRACAVE_EVERY`). `uninstall.sh` removes them.
@@ -83,8 +85,8 @@ Claude Code runs a hook script on events such as a prompt, a tool call, a permis
 <details>
 <summary>Technical details</summary>
 
-- **State file:** `~/.claude/state/panes/<WEZTERM_PANE>.json` with `{"state","repo","branch","cwd","session_id","ts","since"}`. States: `working`, `needs-you`, `idle`. `since` is when the pane entered its state. `<WEZTERM_PANE>.rang` next to it holds the time of the last ring. Files are wiped at WezTerm startup, because pane ids restart.
-- **Hook events:** `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SessionStart`, `SessionEnd`. Subagent events are ignored except permission prompts and notifications.
+- **State file:** `~/.claude/state/panes/<WEZTERM_PANE>.json` with `{"state","repo","branch","cwd","session_id","ts","since"}`, plus `"done": true` after a turn that finished by itself with no question, no scheduled wakeup and no background task left (a shell command does not count). States: `working`, `needs-you`, `idle`. `since` is when the pane entered its state, or when its last turn ended. Which finished turns you have seen is kept in WezTerm's memory, not in a file. `<WEZTERM_PANE>.rang` next to it holds the time of the last ring. Files are wiped at WezTerm startup, because pane ids restart.
+- **Hook events:** `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `Interrupt`, `SessionStart`, `SessionEnd`. Subagent events are ignored except permission prompts and notifications.
 - **Status line:** `statusline/statusline-command.sh`. Git data is live; the ahead count compares with `origin`'s default branch and never runs `git fetch`. Pane width comes from the first parent process with a terminal, read with `stty`.
 - **Pane numbers:** WezTerm writes `<WEZTERM_PANE>.pos` next to the state files while a tab has several panes.
 - **Layout snapshot:** `~/.claude/state/layout.json`, written every 10 seconds when it changed and holds a Claude session. At startup it moves to `layout.prev.json`, which `⌘⇧R` reads.
