@@ -9,7 +9,7 @@ Run several Claude Code sessions in WezTerm panes and see, at a glance, which on
 ## What you get
 
 - **Tab bar.** Each tab shows `repo:branch` and a dot for its busiest state. A tab that needs you turns rose. A tab whose session finished a turn you have not looked at yet gets a green check mark, until you open it. The right side shows how many sessions are waiting, working, done (finished, not looked at) and idle, plus your 5-hour and 7-day usage. In a narrow window the counts become colored dots, and done becomes a check mark.
-- **Status line per pane.** Repo, branch, changed lines (`±N`), commits ahead (`↑N`) and context percent (green, amber, rose). With several panes in a tab, each gets a numbered badge in its own color. It shortens itself to fit narrow panes and always keeps the context percent.
+- **Status line per pane.** Repo, branch, changed lines (`±N`), commits ahead (`↑N`), a running heavy script (`check 43% ~6m`) and context percent (green, amber, rose). With several panes in a tab, each gets a numbered badge in its own color. It shortens itself to fit narrow panes and always keeps the context percent.
 - **A sound when a session needs you.** Four quick kalimba notes for a permission prompt, a question, a plan to approve, an input form, a failed turn or a turn that ends with a question to you. A turn that just finishes stays silent. See [Settings](#settings) to change it or turn it off.
 - **Dimmed inactive panes.** Your focused pane stays bright. `⌘⇧D` turns the dimming off and on.
 - **Layouts.** One key opens a new tab with `claude` in every pane (2x2 or 4x2).
@@ -80,7 +80,7 @@ All optional. Set them in the `env` block of `~/.claude/settings.json`.
 
 ![Claude hooks write one small file per pane and play a sound when a session needs you. The status line and the WezTerm tab bar read those files.](docs/img/how-it-works.svg)
 
-Claude Code runs a hook script on events such as a prompt, a tool call, a permission request and the end of a turn. The script writes one file per WezTerm pane, named after the pane's id, and plays the sound when a session needs you. The tab bar reads them all. The status line shows live git and the context percent, and only needs its pane number from WezTerm. Every part fails quietly: if something goes wrong you see less, never a broken terminal.
+Claude Code runs a hook script on events such as a prompt, a tool call, a permission request and the end of a turn. The script writes one file per WezTerm pane, named after the pane's id, and plays the sound when a session needs you. The tab bar reads them all. The status line shows live git and the context percent, and only needs its pane number from WezTerm. A project's own scripts can add their progress: one small file per job in `~/.claude/state/progress` (format: `progress_segment` in `statusline/statusline-command.sh`). Every part fails quietly: if something goes wrong you see less, never a broken terminal.
 
 <details>
 <summary>Technical details</summary>
