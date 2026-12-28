@@ -134,9 +134,96 @@ test_output_is_always_valid_json() {
 
 test_state_file_has_expected_fields() {
   SD=$(new_tmp)
-  fire Stop
+  fire SessionStart
   assert_eq "state file keys" "branch,cwd,repo,session_id,since,state,ts" "$(jq -r 'keys | join(",")' "$SD/7.json")"
   assert_eq "ts is a number" number "$(jq -r '.ts | type' "$SD/7.json")"
+  fire Stop
+  assert_eq "finished turn adds done" "branch,cwd,done,repo,session_id,since,state,ts" "$(jq -r 'keys | join(",")' "$SD/7.json")"
+}
+
+# stop MESSAGE [EXTRA_JSON_FIELDS] -> a Stop whose reply is MESSAGE (JSON string body)
+stop() { fire Stop "\"last_assistant_message\":\"$1\"${2:+,$2}"; }
+
+# is_done -> "true" when pane 7 is marked as finished and not seen yet
+is_done() { jq -r '.done // false' "$SD/7.json"; }
+
+test_stop_with_question_is_needs_you() {
+  SD=$(new_tmp)
+  for msg in 'Push now?' 'Done.\n\nPush now?\n\n(one more line)\nlast line' 'Push now?**' 'Ok?”' 'Commit? 🙂' \
+    'Bạn chọn cách 1, 2 hay 3？' 'Run `make test`. Then push?' '```\ncode\n```\nShip it?'; do
+    fire UserPromptSubmit
+    stop "$msg"
+    assert_eq "question: $msg" needs-you "$(state)"
+    assert_eq "question has no done: $msg" false "$(is_done)"
+  done
+}
+
+test_stop_without_question_is_idle_and_done() {
+  SD=$(new_tmp)
+  for msg in 'All tests pass.' 'Why? Because.' 'Is it? No.\nline 2\nline 3\nline 4' \
+    'Done.\n```\nWHERE id = ?\n```' 'Use `colou?r`' 'See https://a.b/c?x' 'See (https://a.b/c?)' ''; do
+    fire UserPromptSubmit
+    stop "$msg"
+    assert_eq "plain: $msg" idle "$(state)"
+    assert_eq "plain is done: $msg" true "$(is_done)"
+  done
+  fire UserPromptSubmit; fire Stop
+  assert_eq "no reply text is idle" idle "$(state)"
+  fire UserPromptSubmit; fire Stop '"last_assistant_message":{"odd":"shape?"}'
+  assert_contains "odd reply shape still writes a state" " idle needs-you " " $(state) "
+}
+
+test_sessionstart_is_not_done() {
+  SD=$(new_tmp)
+  fire Stop; fire SessionStart
+  assert_eq "new session has no done" false "$(is_done)"
+}
+
+test_pending_work_is_not_done() {
+  SD=$(new_tmp)
+  stop 'Waiting for the agents.' '"background_tasks":[{"id":"t1","type":"subagent","status":"running"}],"session_crons":[]'
+  assert_eq "subagent running" false "$(is_done)"
+  assert_eq "subagent running is idle" idle "$(state)"
+  stop 'Will check again later.' '"background_tasks":[],"session_crons":[{"id":"c1","schedule":"0 9 * * *","recurring":true,"prompt":"p"}]'
+  assert_eq "scheduled wakeup" false "$(is_done)"
+  stop 'Server is up.' '"background_tasks":[{"id":"t2","type":"shell","status":"running","command":"npm run dev"}],"session_crons":[]'
+  assert_eq "a background shell alone is done" true "$(is_done)"
+  stop 'Done.' '"background_tasks":[],"session_crons":[]'
+  assert_eq "empty lists are done" true "$(is_done)"
+  stop 'Push now?' '"background_tasks":[{"id":"t1","type":"subagent","status":"running"}]'
+  assert_eq "a question wins over pending work" needs-you "$(state)"
+}
+
+test_each_stop_gets_a_new_since() {
+  SD=$(new_tmp)
+  fire Stop
+  jq '.since = 100' "$SD/7.json" > "$SD/x" && mv "$SD/x" "$SD/7.json"
+  fire Stop
+  assert_eq "idle to idle" 1 "$([ "$(since)" -gt 100 ] && echo 1 || echo 0)"
+  fire PermissionRequest
+  jq '.since = 100' "$SD/7.json" > "$SD/x" && mv "$SD/x" "$SD/7.json"
+  stop 'Push now?'
+  assert_eq "needs-you to needs-you" 1 "$([ "$(since)" -gt 100 ] && echo 1 || echo 0)"
+}
+
+test_interrupt() {
+  SD=$(new_tmp)
+  fire UserPromptSubmit
+  fire Interrupt '"source":"user","reason":"stop","via":"terminal"'
+  assert_eq "Esc is idle" idle "$(state)"
+  assert_eq "Esc is not done" false "$(is_done)"
+  fire PermissionRequest
+  fire Interrupt '"source":"user","reason":"permission_denied"'
+  assert_eq "Esc at a prompt clears needs-you" idle "$(state)"
+  for src in system session; do
+    fire UserPromptSubmit
+    fire Interrupt "\"source\":\"$src\",\"reason\":\"other\""
+    assert_eq "$src interrupt is idle" idle "$(state)"
+    assert_eq "$src interrupt is done" true "$(is_done)"
+  done
+  fire UserPromptSubmit
+  fire Interrupt
+  assert_eq "no source counts as the user" false "$(is_done)"
 }
 
 test_idle_prompt_keeps_idle() {
@@ -279,7 +366,8 @@ test_question_rings_once() {
   done
 }
 
-# A denied prompt or plan sends no event that clears needs-you.
+# A denied prompt or plan after which the turn goes on sends no event that
+# clears needs-you.
 test_new_ask_rings_while_still_needs_you() {
   sound_setup
   fire PreToolUse "$plan"; fire PreToolUse "$plan"
@@ -294,6 +382,36 @@ test_new_ask_rings_while_still_needs_you() {
   fire PermissionRequest "$bash_tool,\"agent_id\":\"a1\""
   fire PermissionRequest "$bash_tool,\"agent_id\":\"a1\""
   assert_eq "second subagent prompt" 2 "$(rings 2)"
+}
+
+test_stop_question_rings() {
+  sound_setup
+  stop 'Push now?'
+  assert_eq "question at the end of a turn" 1 "$(rings 1)"
+  sound_setup
+  fire PermissionRequest "$bash_tool"; stop 'Push now?'
+  assert_eq "question after a denied prompt" 2 "$(rings 2)"
+  sound_setup
+  stop 'All done.'
+  fire Interrupt '"source":"system","reason":"other"'
+  assert_eq "plain finish and interrupt are silent" 0 "$(rings 0)"
+}
+
+# ultracave-check.sh blocks a reply once, so one turn can send two Stops.
+test_second_stop_of_a_turn() {
+  sound_setup
+  stop 'Would you like me to push now?'
+  stop 'Push now?' '"stop_hook_active":true'
+  assert_eq "rewrite of a question rings once" 1 "$(rings 1)"
+  assert_eq "rewrite still needs you" needs-you "$(state)"
+  sound_setup
+  stop 'I have finished the work.'
+  stop 'Done. Push now?' '"stop_hook_active":true'
+  assert_eq "question only in the rewrite rings" 1 "$(rings 1)"
+  sound_setup
+  echo "$(( $(date +%s) - 35 ))" > "$SD/7.rang"
+  stop 'Push now?' '"stop_hook_active":true'
+  assert_eq "ring 35 s ago does not mute" 1 "$(rings 1)"
 }
 
 test_subagent_question_permission_rings() {
@@ -344,7 +462,7 @@ test_sessionend_removes_ring_time() {
 
 test_other_events_are_silent() {
   sound_setup
-  for ev in SessionStart UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure Stop SessionEnd; do
+  for ev in SessionStart UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure Stop Interrupt SessionEnd; do
     fire "$ev" "$bash_tool"
   done
   fire Notification '"notification_type":"idle_prompt"'
@@ -414,13 +532,17 @@ for t in test_maps_working_events test_maps_needs_you_events \
   test_idle_prompt_keeps_idle test_subagent_permission_request_needs_you \
   test_subagent_notification_needs_you test_question_tools_are_needs_you \
   test_since_kept_when_state_unchanged test_since_reset_when_state_changes \
-  test_since_without_old_field_is_now test_since_with_corrupt_old_file; do
+  test_since_without_old_field_is_now test_since_with_corrupt_old_file \
+  test_stop_with_question_is_needs_you test_stop_without_question_is_idle_and_done \
+  test_sessionstart_is_not_done test_pending_work_is_not_done \
+  test_each_stop_gets_a_new_since test_interrupt; do
   ( "$t" )
 done
 
 # These wait on a detached player, so they run side by side.
 for t in test_each_ask_rings test_permission_and_its_notification_ring_once \
   test_question_rings_once test_new_ask_rings_while_still_needs_you \
+  test_stop_question_rings test_second_stop_of_a_turn \
   test_subagent_question_permission_rings test_notification_window \
   test_overlapping_tool_hook_does_not_lose_the_ring \
   test_sessionend_removes_ring_time \

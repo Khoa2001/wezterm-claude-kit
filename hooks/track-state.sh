@@ -1,7 +1,8 @@
 #!/bin/sh
 # Claude Code hook: records this WezTerm pane's session state in
 # <state dir>/<WEZTERM_PANE>.json, and plays a short sound when the session asks
-# for the user. Never fails loudly: always exits 0.
+# for the user, also when a turn ends with a question. Never fails loudly:
+# always exits 0.
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../lib/git-info.sh"
@@ -22,10 +23,27 @@ main() {
 
   # Unit separator is a non-whitespace IFS, so empty fields survive `read`.
   us=$(printf '\037')
-  fields=$(printf '%s' "$input" | jq -r \
-    '[.hook_event_name // "", .session_id // "", .cwd // "", .notification_type // "", .agent_id // "", .tool_name // ""] | join("\u001f")' \
-    2>/dev/null) || return 0
-  IFS=$us read -r event sid cwd ntype agent tool <<EOF
+  # ask: the reply ends with a question. Code blocks, inline code and URLs are
+  # dropped first; then one of the last 3 lines must end with a question mark,
+  # with no letter or digit after it.
+  # pending: work that will wake the session by itself (any background task,
+  # scheduled wakeups). A background shell is left out: a dev server never ends.
+  fields=$(printf '%s' "$input" | jq -r '
+    def ask:
+      (.last_assistant_message // "" | tostring)
+      | gsub("(?s)```.*?```"; "") | gsub("`[^`\n]*`"; "") | gsub("https?://[^\\s)]+"; "")
+      | [split("\n")[] | select(test("\\S"))] | .[-3:]
+      | any(.[]; test("[?？][^\\p{L}\\p{N}]*$"));
+    def pending:
+      ([.background_tasks[]? | select((.type? // "") != "shell")] | length) > 0
+      or ([.session_crons[]?] | length) > 0;
+    def flag(f): if (try f catch false) then "1" else "" end;
+    (.hook_event_name // "") as $ev
+    | [$ev, .session_id // "", .cwd // "", .notification_type // "", .agent_id // "", .tool_name // "",
+       .source // "", flag(.stop_hook_active == true),
+       (if $ev == "Stop" then flag(ask) else "" end), (if $ev == "Stop" then flag(pending) else "" end)]
+    | join("\u001f")' 2>/dev/null) || return 0
+  IFS=$us read -r event sid cwd ntype agent tool source again ask pending <<EOF
 $fields
 EOF
   [ -n "$event" ] || return 0
@@ -39,8 +57,11 @@ EOF
   fi
 
   # Each new ask rings, even when the pane is still needs-you: a denied prompt
-  # or plan sends no event that clears that state.
-  ring=
+  # or plan after which the turn goes on sends no event that clears that state.
+  # finished: the turn ended by itself and nobody was asked, so the tab bar
+  # marks the pane until the user looks at it. fresh: this is a new turn end,
+  # so `since` starts again even when the state stays the same.
+  ring= finished= fresh=
   case "$event" in
     PreToolUse)
       case "$tool" in
@@ -63,7 +84,22 @@ EOF
         elicitation_dialog|elicitation_url_dialog) state=needs-you ring=1 ;;
         *) return 0 ;;
       esac ;;
-    Stop|SessionStart) state=idle ;;
+    Stop)
+      fresh=1
+      if [ -n "$ask" ]; then
+        state=needs-you ring=1
+        # The second Stop of one turn (a stop hook blocked the first) must not
+        # ring again for the same question.
+        [ -n "$again" ] && ring=late
+      else
+        state=idle
+        [ -n "$pending" ] || finished=1
+      fi ;;
+    Interrupt)
+      # The user who pressed Esc knows the turn ended.
+      state=idle fresh=1
+      case "$source" in ''|user) ;; *) finished=1 ;; esac ;;
+    SessionStart) state=idle ;;
     SessionEnd) state=end ;;
     *) return 0 ;;
   esac
@@ -83,7 +119,8 @@ EOF
   fi
 
   # Remember when the pane entered its current state: keep the old `since`
-  # while the state is unchanged. A missing or corrupt old file starts fresh.
+  # while the state is unchanged, unless this is a new turn end (fresh). A
+  # missing or corrupt old file starts fresh.
   now=$(date +%s)
   old=$(jq -r '[.state // "", (.since // "" | tostring)] | join("\u001f")' "$file" 2>/dev/null) || old=""
   IFS=$us read -r old_state old_since <<EOF
@@ -91,10 +128,11 @@ $old
 EOF
   case $old_since in ''|*[!0-9]*) old_since= ;; esac
   since=$now
-  [ "$old_state" = "$state" ] && [ -n "$old_since" ] && since=$old_since
+  [ -z "$fresh" ] && [ "$old_state" = "$state" ] && [ -n "$old_since" ] && since=$old_since
 
   # A permission_prompt Notification comes about 6 s after its PermissionRequest,
   # which already rang. Alone (a sandbox network prompt) it is the only signal.
+  # The second Stop of a turn follows its first by a few seconds: same rule.
   # The last ring has its own file, which only ringing events write: a tool hook
   # running at the same moment rewrites the state file and would lose it there.
   if [ "$ring" = late ]; then
@@ -110,8 +148,9 @@ EOF
   tmp=$(mktemp "$dir/.tmp.XXXXXX" 2>/dev/null) || return 0
   if jq -n --arg state "$state" --arg repo "$repo" \
        --arg branch "$branch" --arg cwd "$cwd" --arg sid "$sid" \
-       --arg ts "$now" --arg since "$since" \
-       '{state:$state, repo:$repo, branch:$branch, cwd:$cwd, session_id:$sid, ts:($ts|tonumber), since:($since|tonumber)}' \
+       --arg ts "$now" --arg since "$since" --arg finished "$finished" \
+       '{state:$state, repo:$repo, branch:$branch, cwd:$cwd, session_id:$sid, ts:($ts|tonumber), since:($since|tonumber)}
+        + (if $finished == "1" then {done:true} else {} end)' \
        > "$tmp" 2>/dev/null; then
     mv -f "$tmp" "$file" 2>/dev/null || { rm -f "$tmp"; return 0; }
   else

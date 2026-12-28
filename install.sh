@@ -35,7 +35,7 @@ jq --arg hook "$hook_cmd" --arg uc "$uc_cmd" --arg ur "$ur_cmd" --arg un "$un_cm
   def ours: {matcher: "*", hooks: [{type: "command", command: $hook, timeout: 5}]};
   reduce ("UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
           "PermissionRequest", "Notification", "Stop", "StopFailure",
-          "SessionStart", "SessionEnd") as $ev (.;
+          "Interrupt", "SessionStart", "SessionEnd") as $ev (.;
     .hooks[$ev] = (
       (.hooks[$ev] // []) as $cur
       | if any($cur[]?; any(.hooks[]?; .command == $hook)) then $cur else $cur + [ours] end))
