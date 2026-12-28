@@ -3,13 +3,16 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/lib.sh"
 SL="$HERE/../statusline/statusline-command.sh"
 
+# No test reads the real progress files; the progress tests set their own folder.
+export SESSION_TRACKER_PROGRESS_DIR=/nonexistent
+
 C_GREEN='38;2;152;195;121m'
 C_AMBER='38;2;232;180;80m'
 C_RED='38;2;235;111;146m'
 
 # render DIR  -> raw status line (with ANSI) using $SD and pane 7 unless NOPANE
 render() {
-  json=$(printf '{"model":{"display_name":"Sonnet 5.5","id":"claude-sonnet-5-5"},"workspace":{"current_dir":"%s"},"context_window":{"used_percentage":%s,"context_window_size":1000000,"current_usage":{"input_tokens":1000,"output_tokens":100,"cache_read_input_tokens":40000,"cache_creation_input_tokens":0}}}' "$1" "${PCT:-41.2}")
+  json=$(printf '{"model":{"display_name":"Sonnet 5.5","id":"claude-sonnet-5-5"},"session_id":"s1","workspace":{"current_dir":"%s"},"context_window":{"used_percentage":%s,"context_window_size":1000000,"current_usage":{"input_tokens":1000,"output_tokens":100,"cache_read_input_tokens":40000,"cache_creation_input_tokens":0}}}' "$1" "${PCT:-41.2}")
   export SESSION_TRACKER_COLS="${COLS:-200}"
   if [ -n "${NOPANE:-}" ]; then
     printf '%s' "$json" | env -u WEZTERM_PANE SESSION_TRACKER_STATE_DIR="${SD:-/nonexistent}" sh "$SL"
@@ -210,7 +213,157 @@ test_pane_number() {
   assert_not_contains "junk number ignored" "$out" "x nonexistent"
 }
 
-for t in test_pane_number test_shows_repo_branch_diff_ahead test_no_state_dot \
+# Progress of heavy scripts. job DIR PID KEY=VALUE...: a job file as
+# tools/flutter_jobs/progress.sh in emsv3-mobile writes it; later keys win.
+job() {
+  f="$1/$2"; id=$2; shift 2
+  t=$(date +%s)
+  mkdir -p "${f%/*}"
+  printf '%s\n' "pane=/run/sock-1:7" session=s1 "pid=$id" \
+    "born=$(TZ=UTC LC_ALL=C ps -o lstart= -p "$id" 2>/dev/null | tr -s ' ')" \
+    label=check state=run pct= step= ends= "since=$t" "at=$t" "$@" > "$f"
+}
+# jobs_line DIR [COLS]: the plain line of a plain folder "api" with these jobs
+jobs_line() {
+  mkdir -p "$1.repo/api"
+  COLS="${2:-200}" SESSION_TRACKER_PROGRESS_DIR="$1" WEZTERM_UNIX_SOCKET="${SOCK-/run/sock-1}" plain "$1.repo/api"
+}
+ago() { echo $(( $(date +%s) - $1 )); }
+
+test_job_states() {
+  p=$(new_tmp)/p
+  job "$p" $$ state=wait "since=$(ago 250)"
+  assert_eq "waiting" "api │ check waiting 4m │ 41%" "$(jobs_line "$p")"
+  job "$p" $$ pct=43 "ends=$(ago -330)"
+  assert_eq "percent and time left" "api │ check 43% ~6m │ 41%" "$(jobs_line "$p")"
+  job "$p" $$ pct=43 "ends=$(ago 5)"
+  assert_eq "an end in the past is not shown" "api │ check 43% │ 41%" "$(jobs_line "$p")"
+  job "$p" $$ label=golden "since=$(ago 190)"
+  assert_eq "nothing known: the time so far" "api │ golden 3m │ 41%" "$(jobs_line "$p")"
+  job "$p" $$ label=build "since=$(ago 3920)"
+  assert_eq "over an hour" "api │ build 1h05m │ 41%" "$(jobs_line "$p")"
+  job "$p" $$ label=ui_check step=3/7
+  assert_eq "step" "api │ ui_check 3/7 │ 41%" "$(jobs_line "$p")"
+}
+
+test_job_end_shown_for_a_while() {
+  p=$(new_tmp)/p
+  # 999999 is above the highest process id of macOS: the job is gone.
+  job "$p" 999999 state=ok "at=$(ago 100)"
+  assert_eq "ok" "api │ check ok │ 41%" "$(jobs_line "$p")"
+  job "$p" 999999 state=ok "at=$(ago 121)"
+  assert_eq "ok goes after 2 minutes" "api │ 41%" "$(jobs_line "$p")"
+  job "$p" 999999 state=fail "at=$(ago 580)"
+  assert_eq "FAIL" "api │ check FAIL │ 41%" "$(jobs_line "$p")"
+  job "$p" 999999 state=fail "at=$(ago 601)"
+  assert_eq "FAIL goes after 10 minutes" "api │ 41%" "$(jobs_line "$p")"
+}
+
+test_job_colors() {
+  p=$(new_tmp)/p; d=$(new_tmp)
+  for pair in "wait $C_AMBER" "ok $C_GREEN" "fail $C_RED"; do
+    job "$p" $$ "state=${pair% *}"
+    out=$(PCT=1 SESSION_TRACKER_PROGRESS_DIR="$p" render "$d")
+    assert_contains "${pair% *} color" "$out" "${pair#* }check"
+  done
+}
+
+test_job_only_of_this_session_or_pane() {
+  p=$(new_tmp)/p
+  job "$p" $$ pct=43 session=s2
+  assert_contains "same pane, after /clear" "$(jobs_line "$p")" "check 43%"
+  job "$p" $$ pct=43 pane=/run/sock-1:8
+  assert_contains "same session, other pane" "$(jobs_line "$p")" "check 43%"
+  job "$p" $$ pct=43 session=s2 pane=/run/sock-1:8
+  assert_not_contains "another pane" "$(jobs_line "$p")" "check"
+  job "$p" $$ pct=43 session=s2
+  assert_not_contains "same number after a restart of WezTerm" "$(SOCK=/run/sock-2 jobs_line "$p")" "check"
+  job "$p" $$ pct=43 session= pane=
+  assert_not_contains "nobody's job" "$(NOPANE=1 jobs_line "$p")" "check"
+}
+
+test_job_gone_or_number_used_again() {
+  p=$(new_tmp)/p
+  job "$p" 999999 pct=43
+  assert_not_contains "killed job" "$(jobs_line "$p")" "check"
+  rm -f "$p/999999"
+  job "$p" $$ pct=43 "born=Mon Jan 1 00:00:00 2024"
+  assert_not_contains "another process has the number" "$(jobs_line "$p")" "check"
+  job "$p" $$ pct=43 born=
+  assert_contains "start time not known" "$(jobs_line "$p")" "check 43%"
+}
+
+test_job_inside_waits() {
+  p=$(new_tmp)/p
+  sleep 30 & other=$!
+  job "$p" $$ pct=43 "ends=$(ago -330)"
+  ago 130 > "$p/$$.wait-$$"
+  assert_eq "only waits" "api │ check waiting 2m │ 41%" "$(jobs_line "$p")"
+  : > "$p/$$.run-$other"
+  assert_eq "another one works" "api │ check 43% ~6m │ 41%" "$(jobs_line "$p")"
+  rm -f "$p/$$".*; ago 130 > "$p/$$.wait-999999"
+  assert_eq "the one that waited is gone" "api │ check 43% ~6m │ 41%" "$(jobs_line "$p")"
+  kill "$other"
+}
+
+test_job_several() {
+  p=$(new_tmp)/p
+  sleep 30 & other=$!
+  job "$p" $$ pct=43 "since=$(ago 50)"
+  job "$p" "$other" label=golden "since=$(ago 5)"
+  assert_contains "newest, and how many more" "$(jobs_line "$p")" "│ golden 5s +1 │"
+  job "$p" "$other" label=golden state=ok
+  assert_eq "a job that goes on before one that ended" "api │ check 43% │ 41%" "$(jobs_line "$p")"
+  rm "$p/$other"
+  job "$p" 999998 label=golden state=fail "since=$(ago 60)" "at=$(ago 60)"
+  job "$p" 999999 label=test state=fail "since=$(ago 30)" "at=$(ago 30)"
+  job "$p" $$ pct=43 "since=$(ago 50)" "ends=$(ago -330)"
+  assert_eq "the newest FAIL stays next to it" "api │ check 43% ~6m, test FAIL │ 41%" "$(jobs_line "$p")"
+  assert_eq "narrow: FAIL goes last" "api │ check 43% │ 41%" "$(jobs_line "$p" 25)"
+  assert_eq "narrow: time left goes before FAIL" "api │ check 43%, test FAIL │ 41%" "$(jobs_line "$p" 35)"
+  assert_contains "FAIL is red" "$(PCT=1 SESSION_TRACKER_PROGRESS_DIR="$p" render "$p.repo/api")" "38;2;235;111;146mtest FAIL"
+  job "$p" $$ state=ok
+  assert_eq "FAIL stays next to a later ok" "api │ check ok, test FAIL │ 41%" "$(jobs_line "$p")"
+  rm "$p/$$"
+  assert_eq "the newest of two FAIL, once" "api │ test FAIL │ 41%" "$(jobs_line "$p")"
+  job "$p" $$ pct=43 "since=$(ago 50)" "ends=$(ago -330)"
+  job "$p" 999999 label=test state=fail "at=$(ago 601)"
+  job "$p" 999998 label=golden state=fail "at=$(ago 601)"
+  assert_eq "not after 10 minutes" "api │ check 43% ~6m │ 41%" "$(jobs_line "$p")"
+  kill "$other"
+}
+
+test_job_faults_show_nothing() {
+  p=$(new_tmp)/p; mkdir -p "$p"
+  assert_eq "empty folder" "api │ 41%" "$(jobs_line "$p" 2>&1)"
+  : > "$p/12"
+  echo junk > "$p/13"
+  mkdir "$p/14"
+  job "$p" $$ since=x
+  assert_eq "files that cannot be read" "api │ 41%" "$(jobs_line "$p" 2>&1)"
+  job "$p" $$ since=08
+  assert_eq "a number like 08" "api │ 41%" "$(jobs_line "$p" 2>&1)"
+  job "$p" $$ 'label=a\033[31m'
+  assert_eq "a label with an escape" "api │ 41%" "$(jobs_line "$p" 2>&1)"
+  job "$p" $$ pct=x ends=y step='%s'
+  assert_contains "bad extras are left out" "$(jobs_line "$p" 2>&1)" "│ check 0s │"
+}
+
+test_job_in_narrow_pane() {
+  p=$(new_tmp)/p; d=$(new_tmp)
+  git init -q -b feat/statusline-model-glyph-ctx "$d/wezterm-claude-kit"
+  git -C "$d/wezterm-claude-kit" commit -q --allow-empty -m i
+  job "$p" $$ pct=43 "ends=$(ago -330)"
+  line() { COLS=$1 SESSION_TRACKER_PROGRESS_DIR="$p" plain "$d/wezterm-claude-kit"; }
+  assert_eq "branch shortened first" "wezterm-claude-kit statusline-mo… │ check 43% ~6m │ 41%" "$(line 60)"
+  assert_eq "branch goes" "wezterm-claude-kit │ check 43% ~6m │ 41%" "$(line 45)"
+  assert_eq "time goes" "wezterm-claude-kit │ check 43% │ 41%" "$(line 40)"
+  assert_eq "repo capped, percent stays" "wezterm-claud… │ check 43% │ 41%" "$(line 20)"
+}
+
+for t in test_job_states test_job_end_shown_for_a_while test_job_colors \
+  test_job_only_of_this_session_or_pane test_job_gone_or_number_used_again test_job_inside_waits \
+  test_job_several test_job_faults_show_nothing test_job_in_narrow_pane test_pane_number test_shows_repo_branch_diff_ahead test_no_state_dot \
   test_no_usage_bars test_non_git_dir_omits_git_part test_clean_tree_omits_diff \
   test_detached_head_no_error test_no_origin_no_main_omits_ahead \
   test_worktree_shows_main_repo_name test_no_model_name_tint_kept \

@@ -21,8 +21,8 @@
 <text x="388" y="169" fill="#e0def4" font-size="11" text-anchor="start" xml:space="preserve">5.json</text>
 <text x="470" y="169" fill="#eb6f92" font-size="11" font-weight="bold" text-anchor="start" xml:space="preserve">needs-you</text>
 <line x1="632" y1="163" x2="704" y2="163" stroke="#7f7c8f" stroke-width="1.5" marker-end="url(#ah)"/>
-<rect x="706" y="30" width="270" height="82" rx="8" fill="#1f1d2e" stroke="#757477"/><text x="720" y="54" fill="#e0def4" font-size="13" font-weight="bold" text-anchor="start" xml:space="preserve">3a. Status line</text><text x="720" y="72" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">repo, branch, changes, context</text>
+<rect x="706" y="30" width="270" height="82" rx="8" fill="#1f1d2e" stroke="#757477"/><text x="720" y="54" fill="#e0def4" font-size="13" font-weight="bold" text-anchor="start" xml:space="preserve">3a. Status line</text><text x="720" y="72" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">branch, changes, scripts, context</text>
 <rect x="706" y="120" width="270" height="82" rx="8" fill="#1f1d2e" stroke="#757477"/><text x="720" y="144" fill="#e0def4" font-size="13" font-weight="bold" text-anchor="start" xml:space="preserve">3b. WezTerm tab bar</text><text x="720" y="162" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">dots, rose tint, counts, usage</text>
 <text x="24" y="238" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">The hooks write the files and play a sound when a session needs you. The WezTerm tab bar reads the files.</text>
-<text x="24" y="256" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">The status line reads live git and its pane number. Nothing runs in the background.</text>
+<text x="24" y="256" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">The status line reads live git, its pane number and progress files of scripts. Nothing runs in the background.</text>
 </svg>
