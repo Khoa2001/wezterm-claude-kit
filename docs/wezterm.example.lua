@@ -9,18 +9,27 @@ config.tab_max_width = 32 -- room for repo:branch
 package.path = package.path .. ";/path/to/wezterm-claude-kit/wezterm/?.lua"
 local tracker = require("tracker")
 
--- Tab: dot for the busiest state, rose when a session needs you.
+-- Tab: dot for the busiest state, rose when a session needs you, a green check
+-- mark when a session finished a turn you have not looked at yet.
 wezterm.on("format-tab-title", function(tab, _, _, _, _, max_width)
   local view = tracker.tab_view(tab)
   local needs_you = view.state == "needs-you"
   local bg, fg = "#312f3d", "#9492a5"
   if tab.is_active then bg, fg = "#c4a7e7", "#111111" end
   if needs_you then bg, fg = "#eb6f92", "#111111" end
+  -- Green on the active tab's background is unreadable, so only the mark shows there.
+  local unseen_text = view.unseen and not tab.is_active
+  if unseen_text then fg = "#98c379" end
 
   local title = view.title or tab.active_pane.title
   local label = string.format("[%d] %s", tab.tab_index + 1, title)
-  local items = { { Background = { Color = bg } }, { Foreground = { Color = fg } }, { Text = " " } }
-  for _, item in ipairs(tracker.dot(view.state, needs_you and fg or nil)) do
+  local items = {
+    { Background = { Color = bg } },
+    { Foreground = { Color = fg } },
+    { Attribute = { Intensity = unseen_text and "Bold" or "Normal" } },
+    { Text = " " },
+  }
+  for _, item in ipairs(tracker.dot(view.state, (needs_you or view.unseen) and fg or nil, view.unseen)) do
     table.insert(items, item)
   end
   table.insert(items, { Foreground = { Color = fg } })

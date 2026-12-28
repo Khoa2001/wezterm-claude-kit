@@ -69,17 +69,63 @@ function M.state_of(pane_id)
 	return rec
 end
 
+-- Finished turns the user has looked at ("session_tracker_seen": pane id ->
+-- the `since` of that finish), which windows have focus
+-- ("session_tracker_focused": window id -> true) and which tabs carried the
+-- unseen mark at the last tick ("session_tracker_marks": window id -> tab
+-- ids). They live in wezterm.GLOBAL (string keys only): a config reload
+-- starts this module from scratch.
+local function global_table(name)
+	if not wezterm.GLOBAL[name] then
+		wezterm.GLOBAL[name] = {}
+	end
+	return wezterm.GLOBAL[name]
+end
+
+local function pane_unseen(pane_id)
+	return logic.unseen(M.state_of(pane_id), global_table("session_tracker_seen")[tostring(pane_id)])
+end
+
+local function window_focused(window_id)
+	return global_table("session_tracker_focused")[tostring(window_id)] == true
+end
+
+-- Marks what the user can see as seen: the panes of the active tab of each
+-- focused window, or only the zoomed pane when that tab is zoomed.
+local function mark_seen_in_view()
+	local seen = global_table("session_tracker_seen")
+	for _, window in ipairs(wezterm.gui.gui_windows()) do
+		if window_focused(window:window_id()) then
+			local infos = window:active_tab():panes_with_info()
+			local zoomed = false
+			for _, info in ipairs(infos) do
+				zoomed = zoomed or info.is_zoomed
+			end
+			for _, info in ipairs(infos) do
+				local id = info.pane:pane_id()
+				if (not zoomed or info.is_zoomed) and pane_unseen(id) then
+					seen[tostring(id)] = M.state_of(id).since
+				end
+			end
+		end
+	end
+end
+
 -- What a tab should show: `state` is the worst state among its Claude panes
 -- (nil when none), `title` is "repo:branch" of the focused pane (nil when that
 -- pane has no state record), `since` is when the newest needs-you pane started
--- waiting (nil unless the tab needs you). Never raises.
+-- waiting (nil unless the tab needs you), `unseen` is true when a pane of the
+-- tab finished a turn the user has not looked at (never on the tab the user
+-- is watching, and never while the tab needs you). Never raises.
 function M.tab_view(tab)
 	local ok, view = pcall(function()
 		local states = {}
 		local since
+		local any_unseen = false
 		for _, pane in ipairs(wezterm.mux.get_tab(tab.tab_id):panes()) do
 			local rec = M.state_of(pane:pane_id())
 			if rec then
+				any_unseen = any_unseen or pane_unseen(pane:pane_id())
 				states[#states + 1] = rec.state
 				if rec.state == "needs-you" and type(rec.since) == "number" and (not since or rec.since > since) then
 					since = rec.since
@@ -92,6 +138,7 @@ function M.tab_view(tab)
 			state = state,
 			title = logic.tab_label(focused, nil),
 			since = state == "needs-you" and since or nil,
+			unseen = logic.tab_unseen(any_unseen, state, tab.is_active and window_focused(tab.window_id)),
 		}
 	end)
 	if ok then
@@ -102,13 +149,14 @@ end
 
 -- FormatItems for the state dot plus a space, or {} when there is no state.
 -- `color` overrides the state color (used where the state color would vanish
--- into the tab background).
-function M.dot(state, color)
-	local c = color or COLORS[state]
+-- into the tab background). With `unseen` (tab_view's field) the dot becomes a
+-- check mark, in the idle color unless `color` is given.
+function M.dot(state, color, unseen)
+	local c = color or COLORS[unseen and "idle" or state]
 	if not c then
 		return {}
 	end
-	return { { Foreground = { Color = c } }, { Text = "● " } }
+	return { { Foreground = { Color = c } }, { Text = unseen and "✓ " or "● " } }
 end
 
 -- True while a needs-you tab (see tab_view's `since`) should show its brighter
@@ -144,8 +192,9 @@ local function usage_segments(compact)
 end
 
 -- Pieces of the right status: usage first, counts last. compact swaps words
--- for colored dots and drops the reset countdowns. The second result is true
--- while a needs-you pane is still inside its pulse window.
+-- for colored dots and drops the reset countdowns. A pane with an unseen
+-- finished turn counts as "done". The second result is true while a needs-you
+-- pane is still inside its pulse window.
 local function right_status_segments(compact)
 	local states = {}
 	local pulsing = false
@@ -155,7 +204,7 @@ local function right_status_segments(compact)
 			for _, pane in ipairs(tab:panes()) do
 				local rec = M.state_of(pane:pane_id())
 				if rec then
-					states[#states + 1] = rec.state
+					states[#states + 1] = pane_unseen(pane:pane_id()) and "done" or rec.state
 					if rec.state == "needs-you" and logic.pulse_active(rec.since, now) then
 						pulsing = true
 					end
@@ -402,8 +451,38 @@ local function wipe_state_files()
 	end)
 end
 
--- Per window id: the second of its last pulse repaint, and which way it flipped.
-local last_redraw, pulse_flip = {}, {}
+-- Per window id: the second of its last forced repaint (pulse or unseen mark).
+local last_redraw = {}
+
+-- The ids of the window's tabs that should carry the unseen mark now, as one
+-- string. Same rule as tab_view.
+local function unseen_tabs(window)
+	local watched = window_focused(window:window_id()) and window:active_tab():tab_id()
+	local ids = {}
+	for _, tab in ipairs(window:mux_window():tabs()) do
+		local states = {}
+		local any_unseen = false
+		for _, pane in ipairs(tab:panes()) do
+			local rec = M.state_of(pane:pane_id())
+			if rec then
+				any_unseen = any_unseen or pane_unseen(pane:pane_id())
+				states[#states + 1] = rec.state
+			end
+		end
+		if logic.tab_unseen(any_unseen, logic.worst(states), tab:tab_id() == watched) then
+			ids[#ids + 1] = tab:tab_id()
+		end
+	end
+	return table.concat(ids, ",")
+end
+
+-- Remembers whether the window has focus, then marks what the user sees as seen.
+local function note_focus(window)
+	pcall(function()
+		global_table("session_tracker_focused")[tostring(window:window_id())] = window:is_focused() == true
+	end)
+	pcall(mark_seen_in_view)
+end
 
 -- Inactive panes: slightly dimmed by default, toggled per window by the
 -- "toggle-dim-panes" event.
@@ -435,7 +514,12 @@ function M.setup(config, palette)
 	-- with a single tab.
 	config.hide_tab_bar_if_only_one_tab = false
 
+	wezterm.on("window-focus-changed", function(window, _)
+		note_focus(window)
+	end)
+
 	wezterm.on("update-right-status", function(window, _)
+		note_focus(window)
 		pcall(write_positions)
 		pcall(write_layout)
 		-- No width (API change, odd window) counts as wide.
@@ -450,13 +534,26 @@ function M.setup(config, palette)
 		-- WezTerm re-runs format-tab-title only when the tab bar changes, not on
 		-- the status tick. Flipping an inert option once per second while a tab
 		-- pulses makes it redraw; more often than that loops (each override
-		-- re-fires this handler).
+		-- re-fires this handler). The same flip, once, when the set of tabs
+		-- with the unseen mark changes: the count text can stay equal then.
 		local now = os.time()
 		local wid = window:window_id()
-		if pulsing and now ~= last_redraw[wid] then
+		local marks_ok, marks_changed = pcall(function()
+			local marks = unseen_tabs(window)
+			local last_marks = global_table("session_tracker_marks")
+			local changed = marks ~= (last_marks[tostring(wid)] or "")
+			last_marks[tostring(wid)] = marks
+			return changed
+		end)
+		if (pulsing and now ~= last_redraw[wid]) or (marks_ok and marks_changed) then
 			last_redraw[wid] = now
-			pulse_flip[wid] = not pulse_flip[wid]
-			pcall(set_override, window, "status_update_interval", pulse_flip[wid] and 1000 or 1001)
+			-- The new value comes from the window's own override, not from a
+			-- variable here: a config reload resets this module but keeps the
+			-- override, and writing the same value again redraws nothing.
+			pcall(function()
+				local current = (window:get_config_overrides() or {}).status_update_interval
+				set_override(window, "status_update_interval", current == 1000 and 1001 or 1000)
+			end)
 		end
 		local items = { { Background = { Color = COLORS.bar_bg } }, { Foreground = { Color = COLORS.bar_fg } }, { Text = " " } }
 		for _, seg in ipairs(segs) do
@@ -474,6 +571,11 @@ function M.setup(config, palette)
 	wezterm.on("gui-startup", function()
 		pcall(archive_layout)
 		wipe_state_files()
+		pcall(function()
+			wezterm.GLOBAL.session_tracker_seen = {}
+			wezterm.GLOBAL.session_tracker_focused = {}
+			wezterm.GLOBAL.session_tracker_marks = {}
+		end)
 	end)
 
 	-- "layout-preset-<name>" opens a new tab with that preset. The hotkeys are

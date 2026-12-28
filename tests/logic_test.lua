@@ -39,8 +39,31 @@ eq("counts needs-you", c["needs-you"], 1)
 eq("counts working", c.working, 2)
 eq("counts idle", c.idle, 1)
 
+eq("counts done starts at zero", c.done, 0)
+local cd = logic.counts({ "done", "idle", "done", "working" })
+eq("counts done", cd.done, 2)
+eq("counts idle next to done", cd.idle, 1)
+
+-- unseen
+local finished = { state = "idle", done = true, since = 50 }
+eq("unseen never looked at", logic.unseen(finished, nil), true)
+eq("unseen looked at an older finish", logic.unseen(finished, 40), true)
+eq("unseen looked at this finish", logic.unseen(finished, 50), false)
+eq("unseen needs done", logic.unseen({ state = "idle", since = 50 }, nil), false)
+eq("unseen done must be true", logic.unseen({ state = "idle", done = "yes", since = 50 }, nil), false)
+eq("unseen only when idle", logic.unseen({ state = "working", done = true, since = 50 }, nil), false)
+eq("unseen needs a numeric since", logic.unseen({ state = "idle", done = true }, nil), false)
+eq("unseen nil record", logic.unseen(nil, nil), false)
+
+eq("tab unseen", logic.tab_unseen(true, "idle", false), true)
+eq("tab unseen next to a working pane", logic.tab_unseen(true, "working", false), true)
+eq("tab unseen loses to needs-you", logic.tab_unseen(true, "needs-you", false), false)
+eq("tab unseen never on the watched tab", logic.tab_unseen(true, "idle", true), false)
+eq("tab unseen needs an unseen pane", logic.tab_unseen(false, "idle", false), false)
+
 -- summary
 eq("summary full", logic.summary(c), "1 waiting · 2 working · 1 idle")
+eq("summary with done", logic.summary(cd), "1 working · 2 done · 1 idle")
 eq("summary omits zeros", logic.summary({ ["needs-you"] = 0, working = 3, idle = 0 }), "3 working")
 eq("summary all zero", logic.summary({ ["needs-you"] = 0, working = 0, idle = 0 }), "")
 
@@ -254,6 +277,11 @@ eq("count compact text", joined(logic.count_segments(cs, true)), "● 1  ● 2")
 eq("count compact first", logic.count_segments(cs, true)[1].text, "● 1")
 eq("count compact tone", logic.count_segments(cs, true)[1].tone, "needs-you")
 eq("count empty", #logic.count_segments({ ["needs-you"] = 0, working = 0, idle = 0 }, false), 0)
+local cdone = { ["needs-you"] = 0, working = 1, done = 2, idle = 3 }
+eq("count wide done", joined(logic.count_segments(cdone, false)), "1 working · 2 done · 3 idle")
+eq("count wide done tone", logic.count_segments(cdone, false)[3].tone, "idle")
+eq("count compact done", joined(logic.count_segments(cdone, true)), "● 1  ✓ 2  ● 3")
+eq("count compact done tone", logic.count_segments(cdone, true)[3].tone, "idle")
 eq("right segs both", joined(logic.right_segments({ { text = "u" } }, { { text = "c" } })), "u │ c")
 eq("right segs no usage", joined(logic.right_segments({}, { { text = "c" } })), "c")
 eq("right segs no counts", joined(logic.right_segments({ { text = "u" } }, {})), "u")

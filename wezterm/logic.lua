@@ -46,8 +46,28 @@ function M.toggle_hsb(current, dim, normal)
 	return normal
 end
 
+-- True when a pane finished a turn that the user has not looked at yet.
+-- `rec` is its state record, `seen_since` the `since` of the last finish the
+-- user saw in that pane (nil for none). Each finished turn has its own `since`.
+function M.unseen(rec, seen_since)
+	return type(rec) == "table"
+		and rec.state == "idle"
+		and rec.done == true
+		and type(rec.since) == "number"
+		and rec.since ~= seen_since
+end
+
+-- True when a tab should carry the "finished, not seen" mark: it has an unseen
+-- pane, no pane that needs the user (rose wins), and the user is not looking
+-- at it (`watched`: the active tab of a focused window).
+function M.tab_unseen(any_unseen, state, watched)
+	return any_unseen == true and state ~= "needs-you" and not watched
+end
+
+-- How many panes are in each state. "done" is not a state a hook writes: the
+-- caller passes it for an idle pane that is `unseen`.
 function M.counts(states)
-	local c = { ["needs-you"] = 0, working = 0, idle = 0 }
+	local c = { ["needs-you"] = 0, working = 0, done = 0, idle = 0 }
 	for _, s in ipairs(states or {}) do
 		if c[s] then
 			c[s] = c[s] + 1
@@ -56,15 +76,16 @@ function M.counts(states)
 	return c
 end
 
-local STATE_ORDER = { "needs-you", "working", "idle" }
-local STATE_WORDS = { ["needs-you"] = "waiting", working = "working", idle = "idle" }
+local STATE_ORDER = { "needs-you", "working", "done", "idle" }
+local STATE_WORDS = { ["needs-you"] = "waiting", working = "working", done = "done", idle = "idle" }
 
--- "1 waiting · 2 working · 1 idle", zero counts omitted.
+-- "1 waiting · 2 working · 1 done · 1 idle", zero counts omitted.
 function M.summary(counts)
 	local parts = {}
 	for _, state in ipairs(STATE_ORDER) do
-		if counts[state] > 0 then
-			parts[#parts + 1] = counts[state] .. " " .. STATE_WORDS[state]
+		local n = counts[state] or 0
+		if n > 0 then
+			parts[#parts + 1] = n .. " " .. STATE_WORDS[state]
 		end
 	end
 	return table.concat(parts, " · ")
@@ -130,8 +151,9 @@ M.PULSE_SECONDS = 8
 -- Windows narrower than this many columns get the compact right status.
 M.COMPACT_COLS = 100
 
--- True while a needs-you tab should blink: the first PULSE_SECONDS after it
--- entered the state, on every other second. After that it holds steady. A nil
+-- True while a needs-you tab should blink: the first PULSE_SECONDS after
+-- `since` (it entered the state, or a turn ended with a new question), on every
+-- other second. After that it holds steady. A nil
 -- or future `since` (clock change) never blinks.
 function M.pulse_on(since, now)
 	if type(since) ~= "number" or now < since then
@@ -316,16 +338,19 @@ function M.usage_text(lines, age_seconds, now_epoch)
 end
 
 -- Counts as colorable pieces, one per state, toned by it. Wide: the words of
--- the summary. Compact: a dot and a number.
+-- the summary. Compact: a dot and a number. "done" has the idle tone, so in
+-- compact form it gets a check mark to stay apart from idle.
 function M.count_segments(counts, compact)
 	local out = {}
 	for _, state in ipairs(STATE_ORDER) do
-		if counts[state] > 0 then
+		local n = counts[state] or 0
+		if n > 0 then
 			if #out > 0 then
 				out[#out + 1] = { text = compact and "  " or " · " }
 			end
-			local text = compact and ("● " .. counts[state]) or (counts[state] .. " " .. STATE_WORDS[state])
-			out[#out + 1] = { text = text, tone = state }
+			local done = state == "done"
+			local text = compact and ((done and "✓ " or "● ") .. n) or (n .. " " .. STATE_WORDS[state])
+			out[#out + 1] = { text = text, tone = done and "idle" or state }
 		end
 	end
 	return out
