@@ -9,7 +9,7 @@ SL_CMD="if [ -f '$TOOLS/statusline/statusline-command.sh' ]; then bash '$TOOLS/s
 UC_CMD="if [ -f '$TOOLS/hooks/ultracave-check.sh' ]; then sh '$TOOLS/hooks/ultracave-check.sh'; fi"
 UR_CMD="if [ -f '$TOOLS/hooks/ultracave-remind.sh' ]; then sh '$TOOLS/hooks/ultracave-remind.sh'; fi"
 UN_CMD="if [ -f '$TOOLS/hooks/ultracave-nudge.sh' ]; then sh '$TOOLS/hooks/ultracave-nudge.sh'; fi"
-EVENTS="UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure PermissionRequest Notification Stop StopFailure SessionStart SessionEnd"
+EVENTS="UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure PermissionRequest Notification Stop StopFailure Interrupt SessionStart SessionEnd"
 
 # seed_home -> fake HOME with a settings.json shaped like the real one
 seed_home() {
@@ -36,7 +36,7 @@ ours_count() {
     '[.hooks[$ev][]? | .hooks[]? | select(.command == $c)] | length' "$(settings "$1")"
 }
 
-test_install_adds_all_ten_events() {
+test_install_adds_all_events() {
   h=$(seed_home)
   sh "$INSTALL" --home "$h" >/dev/null
   for ev in $EVENTS; do
@@ -115,7 +115,7 @@ test_missing_settings_file_fails_cleanly() {
   assert_file_missing "no settings created" "$h/.claude/settings.json"
 }
 
-for t in test_install_adds_all_ten_events test_install_adds_ultracave_stop_hook_once test_install_is_idempotent \
+for t in test_install_adds_all_events test_install_adds_ultracave_stop_hook_once test_install_is_idempotent \
   test_install_preserves_existing_hooks_and_order test_install_sets_statusline \
   test_install_creates_backup test_install_output_is_valid_json \
   test_uninstall_removes_only_ours_and_restores_statusline \
