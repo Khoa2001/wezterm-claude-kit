@@ -4,11 +4,11 @@
 
 Run several Claude Code sessions in WezTerm panes and see, at a glance, which one is working, which finished and which waits for you. The state shows in the tab bar and in each pane's status line. No background process, no extra window.
 
-![A WezTerm window with four Claude panes. The tab bar shows a colored dot and repo:branch per tab, and one tab is rose because a session needs you. The focused pane is bright, the others dimmed, and each pane has a numbered, colored status line.](docs/img/hero.svg)
+![A WezTerm window with four Claude panes. The tab bar shows a colored dot and the task title per tab, and one tab is rose because a session needs you. The focused pane is bright, the others dimmed, and each pane has a numbered, colored status line.](docs/img/hero.svg)
 
 ## What you get
 
-- **Tab bar.** Each tab shows `repo:branch` and a dot for its busiest state. A tab that needs you turns rose. A tab whose session finished a turn you have not looked at yet gets a green check mark, until you open it. The right side shows how many sessions are waiting, working, done (finished, not looked at) and idle, plus your 5-hour and 7-day usage. In a narrow window the counts become colored dots, and done becomes a check mark.
+- **Tab bar.** Each tab shows its number, Claude's title for the task and a dot for its busiest state. Before a session has a title, the tab shows its branch, or the repo on `main`. Long titles are cut so all tabs fit the window; with very many tabs only the numbers stay. A tab that needs you turns rose. A tab whose session finished a turn you have not looked at yet gets a green check mark, until you open it. The right side shows your 5-hour and 7-day usage, without the reset times in a narrow window or when the tabs need the room.
 - **Status line per pane.** Repo, branch, changed lines (`±N`), commits ahead (`↑N`), a running heavy script (`check 43% ~6m`) and context percent (green, amber, rose). With several panes in a tab, each gets a numbered badge in its own color. It shortens itself to fit narrow panes and always keeps the context percent.
 - **A sound when a session needs you.** Four quick kalimba notes for a permission prompt, a question, a plan to approve, an input form, a failed turn or a turn that ends with a question to you. A turn that just finishes stays silent. See [Settings](#settings) to change it or turn it off.
 - **Dimmed inactive panes.** Your focused pane stays bright. `⌘⇧D` turns the dimming off and on.

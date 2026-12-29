@@ -3,7 +3,11 @@
 -- merge the idea into it instead of adding a second one.
 local wezterm = require("wezterm")
 local config = wezterm.config_builder()
-config.tab_max_width = 32 -- room for repo:branch
+-- The tracker counts tab width in cells of the plain tab bar, without a "+"
+-- button, and cuts long titles itself; 60 is only the upper limit.
+config.use_fancy_tab_bar = false
+config.show_new_tab_button_in_tab_bar = false
+config.tab_max_width = 60
 
 -- Change this to where you cloned the repo.
 package.path = package.path .. ";/path/to/wezterm-claude-kit/wezterm/?.lua"
@@ -21,8 +25,6 @@ wezterm.on("format-tab-title", function(tab, _, _, _, _, max_width)
   local unseen_text = view.unseen and not tab.is_active
   if unseen_text then fg = "#98c379" end
 
-  local title = view.title or tab.active_pane.title
-  local label = string.format("[%d] %s", tab.tab_index + 1, title)
   local items = {
     { Background = { Color = bg } },
     { Foreground = { Color = fg } },
@@ -33,7 +35,7 @@ wezterm.on("format-tab-title", function(tab, _, _, _, _, max_width)
     table.insert(items, item)
   end
   table.insert(items, { Foreground = { Color = fg } })
-  table.insert(items, { Text = wezterm.truncate_right(label, max_width - 4) .. " " })
+  table.insert(items, { Text = tracker.label(tab, view, max_width) .. " " })
   return items
 end)
 
@@ -51,7 +53,7 @@ config.keys = {
   { key = "@", mods = "CMD|SHIFT", action = emit("layout-preset-4x2") },
 }
 
-tracker.setup(config) -- counts, usage, dimming, layouts, restore
+tracker.setup(config) -- usage, dimming, layouts, restore
 -- To match your theme, pass colors as a second argument, any of: ["needs-you"],
 -- working, idle, ok, warn, hot, bar_bg, bar_fg. For example:
 -- tracker.setup(config, { bar_bg = "#363537", bar_fg = "#c1bebb" })

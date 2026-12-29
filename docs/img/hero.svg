@@ -4,17 +4,17 @@
 <rect width="1200" height="30" fill="#100f17"/>
 <rect x="0" y="0" width="196" height="30" fill="#c4a7e7"/>
 <circle cx="16" cy="15" r="4.5" fill="#98c379"/>
-<text x="28" y="19" fill="#111111" font-size="11" font-weight="bold" text-anchor="start" xml:space="preserve">[1] api:feat/auth-token</text>
+<text x="28" y="19" fill="#111111" font-size="11" font-weight="bold" text-anchor="start" xml:space="preserve">1 Add token refresh</text>
 <rect x="196" y="0" width="168" height="30" fill="#eb6f92"/>
 <circle cx="212" cy="15" r="4.5" fill="#111111"/>
-<text x="224" y="19" fill="#111111" font-size="11" font-weight="bold" text-anchor="start" xml:space="preserve">[2] web:dark-mode</text>
+<text x="224" y="19" fill="#111111" font-size="11" font-weight="bold" text-anchor="start" xml:space="preserve">2 Dark mode colors</text>
 <rect x="364" y="0" width="190" height="30" fill="#312f3d"/>
 <circle cx="380" cy="15" r="4.5" fill="#e8b450"/>
-<text x="392" y="19" fill="#9492a5" font-size="11" text-anchor="start" xml:space="preserve">[3] api:fix/rate-limit</text>
+<text x="392" y="19" fill="#9492a5" font-size="11" text-anchor="start" xml:space="preserve">3 Fix the rate limit</text>
 <rect x="554" y="0" width="164" height="30" fill="#312f3d"/>
 <circle cx="570" cy="15" r="4.5" fill="#98c379"/>
-<text x="582" y="19" fill="#9492a5" font-size="11" text-anchor="start" xml:space="preserve">[4] web:chore/deps</text>
-<text x="1188" y="19" fill="#9492a5" font-size="11" text-anchor="end" xml:space="preserve">3h 42m 22% │ 4d 11h 54% │ <tspan fill="#eb6f92">1 waiting</tspan> · <tspan fill="#f6c177">2 working</tspan> · <tspan fill="#98c379">1 idle</tspan></text>
+<text x="582" y="19" fill="#9492a5" font-size="11" text-anchor="start" xml:space="preserve">4 Update packages</text>
+<text x="1188" y="19" fill="#9492a5" font-size="11" text-anchor="end" xml:space="preserve">3h 42m 22% │ 4d 11h 54%</text>
 <text x="14" y="56" fill="#e0def4" font-size="11" text-anchor="start" xml:space="preserve">● Added token refresh to src/auth.ts</text>
 <text x="14" y="74" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">  58 tests pass</text>
 <text x="14" y="92" fill="#e0def4" font-size="11" text-anchor="start" xml:space="preserve"></text>

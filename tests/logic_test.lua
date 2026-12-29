@@ -33,17 +33,6 @@ eq(
 	dim_hsb
 )
 
--- counts
-local c =logic.counts({ "working", "working", "idle", "needs-you", "bogus" })
-eq("counts needs-you", c["needs-you"], 1)
-eq("counts working", c.working, 2)
-eq("counts idle", c.idle, 1)
-
-eq("counts done starts at zero", c.done, 0)
-local cd = logic.counts({ "done", "idle", "done", "working" })
-eq("counts done", cd.done, 2)
-eq("counts idle next to done", cd.idle, 1)
-
 -- unseen
 local finished = { state = "idle", done = true, since = 50 }
 eq("unseen never looked at", logic.unseen(finished, nil), true)
@@ -60,12 +49,6 @@ eq("tab unseen next to a working pane", logic.tab_unseen(true, "working", false)
 eq("tab unseen loses to needs-you", logic.tab_unseen(true, "needs-you", false), false)
 eq("tab unseen never on the watched tab", logic.tab_unseen(true, "idle", true), false)
 eq("tab unseen needs an unseen pane", logic.tab_unseen(false, "idle", false), false)
-
--- summary
-eq("summary full", logic.summary(c), "1 waiting · 2 working · 1 idle")
-eq("summary with done", logic.summary(cd), "1 working · 2 done · 1 idle")
-eq("summary omits zeros", logic.summary({ ["needs-you"] = 0, working = 3, idle = 0 }), "3 working")
-eq("summary all zero", logic.summary({ ["needs-you"] = 0, working = 0, idle = 0 }), "")
 
 -- usage_text
 local now = 1792368000 -- 2026-10-19T00:00:00Z
@@ -96,20 +79,44 @@ eq(
 	"4h 37m 2% │ 4d 12h 51%"
 )
 
--- tab_label
-eq("tab_label repo:branch", logic.tab_label({ repo = "web", branch = "dark-mode" }, "fb"), "web:dark-mode")
-eq("tab_label repo only", logic.tab_label({ repo = "web", branch = "" }, "fb"), "web")
-eq("tab_label empty repo falls back", logic.tab_label({ repo = "", branch = "main" }, "fb"), "fb")
-eq("tab_label branch only falls back", logic.tab_label({ branch = "main" }, "fb"), "fb")
-eq("tab_label nil record falls back", logic.tab_label(nil, "fb"), "fb")
-eq("tab_label non-string fields fall back", logic.tab_label({ repo = 5, branch = {} }, "fb"), "fb")
-eq("tab_label nil fallback", logic.tab_label(nil, nil), nil)
+-- task_title
+eq("task_title idle glyph", logic.task_title("✳ Fix login"), "Fix login")
+eq("task_title half circle", logic.task_title("◐ Fix login"), "Fix login")
+eq("task_title other half circle", logic.task_title("◑ Fix login"), "Fix login")
+eq("task_title braille spinner", logic.task_title("⠂ Fix login"), "Fix login")
+eq("task_title no glyph", logic.task_title("Fix login"), "Fix login")
+eq("task_title drops one glyph only", logic.task_title("✳ ✳ x"), "✳ x")
+eq("task_title keeps dashes", logic.task_title("✳ fix-login-bug"), "fix-login-bug")
+eq("task_title keeps Vietnamese", logic.task_title("✳ Ở lại đây"), "Ở lại đây")
+eq("task_title Vietnamese, no glyph", logic.task_title("Ở lại đây"), "Ở lại đây")
+eq("task_title default title", logic.task_title("✳ Claude Code"), nil)
+eq("task_title default title, no glyph", logic.task_title("Claude Code"), nil)
+eq("task_title empty", logic.task_title(""), nil)
+eq("task_title glyph only", logic.task_title("✳ "), nil)
+eq("task_title nil", logic.task_title(nil), nil)
 
--- right_status: usage first, counts last, so a narrow tab bar clips usage first
-eq("right_status both", logic.right_status("1 waiting · 1 idle", "4h 37m 2% │ 4d 12h 51%"), "4h 37m 2% │ 4d 12h 51% │ 1 waiting · 1 idle")
-eq("right_status no counts", logic.right_status("", "usage n/a"), "usage n/a")
-eq("right_status no usage", logic.right_status("2 working", ""), "2 working")
-eq("right_status neither", logic.right_status("", ""), "")
+-- short_label
+eq("short_label drops the type", logic.short_label({ repo = "web", branch = "feat/dark-mode" }), "dark-mode")
+eq("short_label drops one part", logic.short_label({ repo = "web", branch = "feat/ui/dark" }), "ui/dark")
+eq("short_label plain branch", logic.short_label({ repo = "web", branch = "dark-mode" }), "dark-mode")
+eq("short_label main", logic.short_label({ repo = "web", branch = "main" }), "web")
+eq("short_label master", logic.short_label({ repo = "web", branch = "master" }), "web")
+eq("short_label no branch", logic.short_label({ repo = "web", branch = "" }), "web")
+eq("short_label no repo", logic.short_label({ repo = "", branch = "main" }), nil)
+eq("short_label nil record", logic.short_label(nil), nil)
+eq("short_label non-string fields", logic.short_label({ repo = 5, branch = {} }), nil)
+
+-- fit_cap: whole-tab cells in, whole-tab cap out
+eq("fit_cap room", logic.fit_cap({ 20, 30 }, 50, 60), 60)
+eq("fit_cap cuts only the longest", logic.fit_cap({ 20, 30, 40 }, 80, 60), 30)
+eq("fit_cap rounds down", logic.fit_cap({ 40, 40, 40 }, 100, 60), 33)
+eq("fit_cap one tab", logic.fit_cap({ 50 }, 40, 60), 40)
+eq("fit_cap no tabs", logic.fit_cap({}, 40, 60), 60)
+eq("fit_cap long title counts as max", logic.fit_cap({ 200, 20 }, 80, 60), 60)
+eq("fit_cap smallest title", logic.fit_cap({ 30, 30 }, 24, 60), 12)
+eq("fit_cap number only", logic.fit_cap({ 30, 30 }, 23, 60), 0)
+eq("fit_cap small max with room", logic.fit_cap({ 30 }, 200, 8), 8)
+eq("fit_cap negative budget", logic.fit_cap({ 30 }, -5, 60), 0)
 
 -- positions
 local pos = logic.positions({
@@ -264,27 +271,6 @@ eq("preset 4x2 areas equal", areas("4x2"), ("0.125 "):rep(8):sub(1, -2))
 local copy = logic.preset_steps("2x2")
 copy[2].size = 0.9
 eq("preset steps are copies", logic.preset_steps("2x2")[2].size, 0.5)
-
--- count_segments, right_segments
-local cs = { ["needs-you"] = 1, working = 2, idle = 0 }
-eq("count wide text", joined(logic.count_segments(cs, false)), "1 waiting · 2 working")
-eq("count wide first", logic.count_segments(cs, false)[1].text, "1 waiting")
-eq("count wide first tone", logic.count_segments(cs, false)[1].tone, "needs-you")
-eq("count wide separator plain", logic.count_segments(cs, false)[2].tone, nil)
-eq("count wide second tone", logic.count_segments(cs, false)[3].tone, "working")
-eq("count wide empty", #logic.count_segments({ ["needs-you"] = 0, working = 0, idle = 0 }, false), 0)
-eq("count compact text", joined(logic.count_segments(cs, true)), "● 1  ● 2")
-eq("count compact first", logic.count_segments(cs, true)[1].text, "● 1")
-eq("count compact tone", logic.count_segments(cs, true)[1].tone, "needs-you")
-eq("count empty", #logic.count_segments({ ["needs-you"] = 0, working = 0, idle = 0 }, false), 0)
-local cdone = { ["needs-you"] = 0, working = 1, done = 2, idle = 3 }
-eq("count wide done", joined(logic.count_segments(cdone, false)), "1 working · 2 done · 3 idle")
-eq("count wide done tone", logic.count_segments(cdone, false)[3].tone, "idle")
-eq("count compact done", joined(logic.count_segments(cdone, true)), "● 1  ✓ 2  ● 3")
-eq("count compact done tone", logic.count_segments(cdone, true)[3].tone, "idle")
-eq("right segs both", joined(logic.right_segments({ { text = "u" } }, { { text = "c" } })), "u │ c")
-eq("right segs no usage", joined(logic.right_segments({}, { { text = "c" } })), "c")
-eq("right segs no counts", joined(logic.right_segments({ { text = "u" } }, {})), "u")
 
 -- merge_palette
 local base = { idle = "#111111", bar_bg = "#222222" }
