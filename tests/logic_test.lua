@@ -278,6 +278,26 @@ local copy = logic.preset_steps("2x2")
 copy[2].size = 0.9
 eq("preset steps are copies", logic.preset_steps("2x2")[2].size, 0.5)
 
+-- calm_should_close
+local function calm(panes, baseline, saw)
+	local close, busy = logic.calm_should_close(panes, baseline or {}, saw)
+	return tostring(close) .. " " .. tostring(busy)
+end
+local asked = { state = "needs-you", since = 5 }
+local work = { state = "working", since = 1 }
+local rest = { state = "idle", since = 9, done = true }
+eq("calm: new ask closes", calm({ { id = 1, rec = work }, { id = 2, rec = asked, rang = "5" } }), "true true")
+eq("calm: old ask stays", calm({ { id = 2, rec = asked, rang = "5" } }, { ["2"] = "5:5" }), "false true")
+eq("calm: old ask rings again", calm({ { id = 2, rec = asked, rang = "8" } }, { ["2"] = "5:5" }), "true true")
+eq("calm: old ask, new since", calm({ { id = 2, rec = asked, rang = "5" } }, { ["2"] = "4:5" }), "true true")
+eq("calm: ask without a ring", calm({ { id = 2, rec = asked } }, { ["2"] = logic.ask_key(asked, nil) }), "false true")
+eq("calm: working stays", calm({ { id = 1, rec = work }, { id = 2, rec = rest } }, nil, true), "false true")
+eq("calm: all done closes", calm({ { id = 1, rec = rest } }, nil, true), "true true")
+eq("calm: background work stays", calm({ { id = 1, rec = { state = "idle", pending = true } } }, nil, true), "false true")
+eq("calm: last session ended", calm({ { id = 1 } }, nil, true), "true true")
+eq("calm: never saw work", calm({ { id = 1, rec = rest } }, nil, false), "false false")
+eq("calm: no panes", calm({}, nil, nil), "false false")
+
 -- merge_palette
 local base = { idle = "#111111", bar_bg = "#222222" }
 eq("palette nil keeps default", logic.merge_palette(base, nil).idle, "#111111")

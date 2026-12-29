@@ -521,6 +521,23 @@ test_unsaved_state_is_silent() {
   assert_eq "no ring" 0 "$(rings 0)"
 }
 
+test_pending_field() {
+  SD=$(new_tmp)
+  pending() { jq -r '.pending // false' "$SD/7.json"; }
+  agent_task='"background_tasks":[{"type":"agent"}]'
+  fire Stop "$agent_task"; assert_eq "background work is pending" true "$(pending)"
+  fire Stop; assert_eq "plain stop is not pending" false "$(pending)"
+  fire SessionStart '"source":"compact"'; assert_eq "compact when idle" false "$(pending)"
+  fire Stop "$agent_task"
+  fire SessionStart '"source":"compact"'; assert_eq "compact keeps pending" true "$(pending)"
+  fire PreToolUse; assert_eq "working drops pending" false "$(pending)"
+  fire SessionStart '"source":"compact"'
+  assert_eq "compact mid-turn is pending" true "$(pending)"
+  assert_eq "compact mid-turn still shows idle" idle "$(state)"
+  fire PreToolUse
+  fire SessionStart '"source":"startup"'; assert_eq "new session is not pending" false "$(pending)"
+}
+
 for t in test_maps_working_events test_maps_needs_you_events \
   test_notification_other_type_keeps_state test_stop_and_sessionstart_are_idle \
   test_sessionend_removes_file test_subagent_event_ignored_after_stop \
@@ -535,7 +552,7 @@ for t in test_maps_working_events test_maps_needs_you_events \
   test_since_without_old_field_is_now test_since_with_corrupt_old_file \
   test_stop_with_question_is_needs_you test_stop_without_question_is_idle_and_done \
   test_sessionstart_is_not_done test_pending_work_is_not_done \
-  test_each_stop_gets_a_new_since test_interrupt; do
+  test_each_stop_gets_a_new_since test_interrupt test_pending_field; do
   ( "$t" )
 done
 
