@@ -64,33 +64,6 @@ function M.tab_unseen(any_unseen, state, watched)
 	return any_unseen == true and state ~= "needs-you" and not watched
 end
 
--- How many panes are in each state. "done" is not a state a hook writes: the
--- caller passes it for an idle pane that is `unseen`.
-function M.counts(states)
-	local c = { ["needs-you"] = 0, working = 0, done = 0, idle = 0 }
-	for _, s in ipairs(states or {}) do
-		if c[s] then
-			c[s] = c[s] + 1
-		end
-	end
-	return c
-end
-
-local STATE_ORDER = { "needs-you", "working", "done", "idle" }
-local STATE_WORDS = { ["needs-you"] = "waiting", working = "working", done = "done", idle = "idle" }
-
--- "1 waiting · 2 working · 1 done · 1 idle", zero counts omitted.
-function M.summary(counts)
-	local parts = {}
-	for _, state in ipairs(STATE_ORDER) do
-		local n = counts[state] or 0
-		if n > 0 then
-			parts[#parts + 1] = n .. " " .. STATE_WORDS[state]
-		end
-	end
-	return table.concat(parts, " · ")
-end
-
 -- Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
 local function days_from_civil(y, m, d)
 	if m <= 2 then
@@ -148,7 +121,8 @@ end
 local MAX_CACHE_AGE = 900
 
 M.PULSE_SECONDS = 8
--- Windows narrower than this many columns get the compact right status.
+-- Windows narrower than this many columns always get the compact right status.
+-- Wider ones get it when the tabs need the room.
 M.COMPACT_COLS = 100
 
 -- True while a needs-you tab should blink: the first PULSE_SECONDS after
@@ -337,66 +311,52 @@ function M.usage_text(lines, age_seconds, now_epoch)
 	return table.concat(parts)
 end
 
--- Counts as colorable pieces, one per state, toned by it. Wide: the words of
--- the summary. Compact: a dot and a number. "done" has the idle tone, so in
--- compact form it gets a check mark to stay apart from idle.
-function M.count_segments(counts, compact)
-	local out = {}
-	for _, state in ipairs(STATE_ORDER) do
-		local n = counts[state] or 0
-		if n > 0 then
-			if #out > 0 then
-				out[#out + 1] = { text = compact and "  " or " · " }
-			end
-			local done = state == "done"
-			local text = compact and ((done and "✓ " or "● ") .. n) or (n .. " " .. STATE_WORDS[state])
-			out[#out + 1] = { text = text, tone = done and "idle" or state }
+-- Claude's task title from a pane title: "✳ Fix login" gives "Fix login". The
+-- status glyphs all start with byte 226, which no letter used in Vietnamese or
+-- other Latin text does. nil when there is no task yet.
+function M.task_title(raw)
+	if type(raw) ~= "string" then
+		return nil
+	end
+	local title = raw:gsub("^\226[\128-\191][\128-\191]%s+", "")
+	if title == "" or title == "Claude Code" then
+		return nil
+	end
+	return title
+end
+
+-- Short tab title from a pane's state record, for a session with no task title
+-- yet: the branch without its "feat/" part, or the repo on the default branch.
+-- nil without a repo.
+function M.short_label(rec)
+	if type(rec) ~= "table" or type(rec.repo) ~= "string" or rec.repo == "" then
+		return nil
+	end
+	local branch = type(rec.branch) == "string" and rec.branch or ""
+	if branch == "" or branch == "main" or branch == "master" then
+		return rec.repo
+	end
+	return (branch:gsub("^[^/]+/", ""))
+end
+
+-- A tab narrower than this has no useful room for a title.
+local MIN_TITLED_TAB = 12
+
+-- The widest a tab may be so that all tabs fit in `budget` cells. `widths` are
+-- the natural widths of whole tabs (padding, dot, number, title), and no tab is
+-- ever wider than `max`. One shared cap, so only the longest tabs get cut. 0
+-- means there is no room for titles: show numbers only.
+function M.fit_cap(widths, budget, max)
+	for cap = max, math.min(max, MIN_TITLED_TAB), -1 do
+		local sum = 0
+		for _, w in ipairs(widths) do
+			sum = sum + math.min(w, cap)
+		end
+		if sum <= budget then
+			return cap
 		end
 	end
-	return out
-end
-
--- Usage pieces, then counts pieces, joined by " │ " when both exist.
-function M.right_segments(usage, counts)
-	local out = {}
-	for _, seg in ipairs(usage) do
-		out[#out + 1] = seg
-	end
-	if #usage > 0 and #counts > 0 then
-		out[#out + 1] = { text = " │ " }
-	end
-	for _, seg in ipairs(counts) do
-		out[#out + 1] = seg
-	end
-	return out
-end
-
--- Tab title for a pane's state record: "repo:branch", or just "repo" when the
--- branch is unknown. Anything else (no record, no repo) gives the fallback.
-function M.tab_label(rec, fallback)
-	if type(rec) == "table" then
-		local repo = type(rec.repo) == "string" and rec.repo or ""
-		local branch = type(rec.branch) == "string" and rec.branch or ""
-		if repo ~= "" and branch ~= "" then
-			return repo .. ":" .. branch
-		elseif repo ~= "" then
-			return repo
-		end
-	end
-	return fallback
-end
-
--- Right side of the tab bar. WezTerm clips it from the left when the window is
--- narrow, so the counts go last and survive longest.
-function M.right_status(summary, usage)
-	local parts = {}
-	if usage ~= "" then
-		parts[#parts + 1] = usage
-	end
-	if summary ~= "" then
-		parts[#parts + 1] = summary
-	end
-	return table.concat(parts, " │ ")
+	return 0
 end
 
 -- Copy of `defaults` with each "#rrggbb" value of `palette` laid over it.
