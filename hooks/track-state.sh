@@ -122,13 +122,21 @@ EOF
   # while the state is unchanged, unless this is a new turn end (fresh). A
   # missing or corrupt old file starts fresh.
   now=$(date +%s)
-  old=$(jq -r '[.state // "", (.since // "" | tostring)] | join("\u001f")' "$file" 2>/dev/null) || old=""
-  IFS=$us read -r old_state old_since <<EOF
+  old=$(jq -r '[.state // "", (.since // "" | tostring), (if .pending == true then "1" else "" end)]
+    | join("\u001f")' "$file" 2>/dev/null) || old=""
+  IFS=$us read -r old_state old_since old_pending <<EOF
 $old
 EOF
   case $old_since in ''|*[!0-9]*) old_since= ;; esac
   since=$now
   [ -z "$fresh" ] && [ "$old_state" = "$state" ] && [ -n "$old_since" ] && since=$old_since
+
+  # A compaction in the middle of a turn also starts a session. The pane shows
+  # idle until the next event, but its work is not over.
+  if [ "$event:$source" = SessionStart:compact ]; then
+    { [ "$old_state" = working ] || [ -n "$old_pending" ]; } && pending=1
+  fi
+  [ "$state" = idle ] || pending=
 
   # A permission_prompt Notification comes about 6 s after its PermissionRequest,
   # which already rang. Alone (a sandbox network prompt) it is the only signal.
@@ -148,9 +156,10 @@ EOF
   tmp=$(mktemp "$dir/.tmp.XXXXXX" 2>/dev/null) || return 0
   if jq -n --arg state "$state" --arg repo "$repo" \
        --arg branch "$branch" --arg cwd "$cwd" --arg sid "$sid" \
-       --arg ts "$now" --arg since "$since" --arg finished "$finished" \
+       --arg ts "$now" --arg since "$since" --arg finished "$finished" --arg pending "$pending" \
        '{state:$state, repo:$repo, branch:$branch, cwd:$cwd, session_id:$sid, ts:($ts|tonumber), since:($since|tonumber)}
-        + (if $finished == "1" then {done:true} else {} end)' \
+        + (if $finished == "1" then {done:true} else {} end)
+        + (if $pending == "1" then {pending:true} else {} end)' \
        > "$tmp" 2>/dev/null; then
     mv -f "$tmp" "$file" 2>/dev/null || { rm -f "$tmp"; return 0; }
   else
