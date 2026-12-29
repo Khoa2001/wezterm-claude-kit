@@ -46,7 +46,6 @@ end
 config.keys = {
   { key = "d", mods = "CMD|SHIFT", action = emit("toggle-dim-panes") },
   { key = "r", mods = "CMD|SHIFT", action = emit("restore-layout") },
-  { key = "b", mods = "CMD|SHIFT", action = emit("calm-tab") },
   -- Shifted digits can arrive as the digit or as the symbol, so bind both.
   { key = "1", mods = "CMD|SHIFT", action = emit("layout-preset-2x2") },
   { key = "!", mods = "CMD|SHIFT", action = emit("layout-preset-2x2") },
@@ -54,7 +53,7 @@ config.keys = {
   { key = "@", mods = "CMD|SHIFT", action = emit("layout-preset-4x2") },
 }
 
-tracker.setup(config) -- usage, dimming, layouts, restore, calm tab
+tracker.setup(config) -- usage, dimming, layouts, restore
 -- To match your theme, pass colors as a second argument, any of: ["needs-you"],
 -- working, idle, ok, warn, hot, bar_bg, bar_fg. For example:
 -- tracker.setup(config, { bar_bg = "#363537", bar_fg = "#c1bebb" })

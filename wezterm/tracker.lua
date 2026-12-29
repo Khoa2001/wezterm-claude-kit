@@ -75,7 +75,6 @@ end
 --   session_tracker_focused: window id -> true while the window has focus
 --   session_tracker_drawn: window id -> what its tabs showed at the last tick
 --   session_tracker_caps: window id -> widest a tab may be (see logic.fit_cap)
---   session_tracker_calm: the open calm tab (see open_calm), empty when none
 local function global_table(name)
 	if not wezterm.GLOBAL[name] then
 		wezterm.GLOBAL[name] = {}
@@ -319,25 +318,19 @@ local function pane_cwd(pane, rec)
 	return nil
 end
 
--- {windows -> {tabs -> {panes -> {cwd=, sid=, left=, top=}}}} of everything open
--- except the calm tab.
+-- {windows -> {tabs -> {panes -> {cwd=, sid=, left=, top=}}}} of everything open.
 local function snapshot_layout()
 	local snap = {}
-	local calm_id = global_table("session_tracker_calm").pane
 	for _, window in ipairs(wezterm.mux.all_windows()) do
 		local tabs = {}
 		for _, tab in ipairs(window:tabs()) do
 			local panes = {}
 			for _, info in ipairs(tab:panes_with_info()) do
-				if info.pane:pane_id() ~= calm_id then
-					local rec = M.state_of(info.pane:pane_id())
-					local sid = rec and logic.valid_sid(rec.session_id) and rec.session_id or nil
-					panes[#panes + 1] = { cwd = pane_cwd(info.pane, rec), sid = sid, left = info.left, top = info.top }
-				end
+				local rec = M.state_of(info.pane:pane_id())
+				local sid = rec and logic.valid_sid(rec.session_id) and rec.session_id or nil
+				panes[#panes + 1] = { cwd = pane_cwd(info.pane, rec), sid = sid, left = info.left, top = info.top }
 			end
-			if #panes > 0 then
-				tabs[#tabs + 1] = { panes = panes }
-			end
+			tabs[#tabs + 1] = { panes = panes }
 		end
 		snap[#snap + 1] = { tabs = tabs }
 	end
@@ -475,113 +468,6 @@ local function open_preset(window, pane, name)
 	return true
 end
 
--- Calm tab: calm/calm.pl in a tab of its own, for looking at something quiet
--- while Claude works. The script draws and closes on a key; closing by itself is
--- decided here, because only WezTerm knows which panes are alive.
-local CALM_CLOSE = "\x1b[calm-close~" -- same as $CLOSE in calm/calm.pl
-
-local function calm_script()
-	local here = package.searchpath("tracker", package.path)
-	return here and (here:gsub("[^/]*$", "") .. "../calm/calm.pl")
-end
-
-local function read_rang(pane_id)
-	local f = io.open(state_dir() .. "/" .. pane_id .. ".rang", "r")
-	if not f then
-		return nil
-	end
-	local rang = f:read("*l")
-	f:close()
-	return rang
-end
-
--- Every live pane as logic.calm_should_close wants it.
-local function calm_panes()
-	local out = {}
-	for _, window in ipairs(wezterm.mux.all_windows()) do
-		for _, tab in ipairs(window:tabs()) do
-			for _, pane in ipairs(tab:panes()) do
-				local id = pane:pane_id()
-				out[#out + 1] = { id = id, rec = M.state_of(id), rang = read_rang(id) }
-			end
-		end
-	end
-	return out
-end
-
--- get_pane raises for a pane that is gone.
-local function live_pane(id)
-	local ok, pane = pcall(wezterm.mux.get_pane, id)
-	return ok and pane or nil
-end
-
--- The open calm pane, or nil. Forgets one that closed on a key.
-local function calm_pane()
-	local id = global_table("session_tracker_calm").pane
-	local pane = id and live_pane(id)
-	if id and not pane then
-		wezterm.GLOBAL.session_tracker_calm = {}
-	end
-	return pane
-end
-
--- Closes the calm tab. Goes back to the tab it was opened from, but only when
--- the calm tab is the one its window shows.
-local function close_calm(pane)
-	local origin = global_table("session_tracker_calm").origin
-	wezterm.GLOBAL.session_tracker_calm = {}
-	pcall(function()
-		if pane:window():active_tab():tab_id() == pane:tab():tab_id() then
-			local back = live_pane(origin)
-			if back then
-				back:activate()
-			end
-		end
-	end)
-	pane:send_text(CALM_CLOSE)
-end
-
--- The hotkey: closes the calm tab when it has the focus, else opens one here
--- (and closes one that is open elsewhere, so the way back is always right).
-local function open_calm(window, pane)
-	local open = calm_pane()
-	if open then
-		close_calm(open)
-		if open:pane_id() == pane:pane_id() then
-			return
-		end
-	end
-	local panes, baseline = calm_panes(), {}
-	for _, p in ipairs(panes) do
-		if p.rec and p.rec.state == "needs-you" then
-			baseline[tostring(p.id)] = logic.ask_key(p.rec, p.rang)
-		end
-	end
-	local _, saw_busy = logic.calm_should_close(panes, baseline, false)
-	local origin = pane:pane_id()
-	local tab, calm = window:mux_window():spawn_tab({
-		args = { "/usr/bin/perl", calm_script(), "--origin", tostring(origin) },
-	})
-	wezterm.GLOBAL.session_tracker_calm =
-		{ pane = calm:pane_id(), origin = origin, baseline = baseline, saw_busy = saw_busy }
-	tab:set_title("calm")
-	tab:activate()
-end
-
-local function check_calm()
-	local pane = calm_pane()
-	if not pane then
-		return
-	end
-	local calm = global_table("session_tracker_calm")
-	local close, saw_busy = logic.calm_should_close(calm_panes(), calm.baseline, calm.saw_busy)
-	if close then
-		close_calm(pane)
-	else
-		calm.saw_busy = saw_busy
-	end
-end
-
 local function wipe_state_files()
 	pcall(function()
 		for _, path in ipairs(wezterm.glob(state_dir() .. "/*.json")) do
@@ -702,7 +588,6 @@ function M.setup(config, palette)
 		note_focus(window)
 		pcall(write_positions)
 		pcall(write_layout)
-		pcall(check_calm)
 		local now = os.time()
 		local wid = window:window_id()
 		local caps = global_table("session_tracker_caps")
@@ -764,7 +649,6 @@ function M.setup(config, palette)
 			wezterm.GLOBAL.session_tracker_focused = {}
 			wezterm.GLOBAL.session_tracker_drawn = {}
 			wezterm.GLOBAL.session_tracker_caps = {}
-			wezterm.GLOBAL.session_tracker_calm = {}
 		end)
 	end)
 
@@ -775,15 +659,6 @@ function M.setup(config, palette)
 			pcall(open_preset, window, pane, name)
 		end)
 	end
-
-	-- Opens or closes the calm tab. The hotkey is bound by hand in
-	-- ~/.wezterm.lua: EmitEvent("calm-tab").
-	wezterm.on("calm-tab", function(window, pane)
-		local ok, err = pcall(open_calm, window, pane)
-		if not ok then
-			wezterm.log_error("calm tab: " .. tostring(err))
-		end
-	end)
 
 	-- Reopens the layout saved before the last restart. The hotkey is bound by
 	-- hand in ~/.wezterm.lua: EmitEvent("restore-layout").

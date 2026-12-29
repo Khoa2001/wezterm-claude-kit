@@ -14,7 +14,6 @@ Run several Claude Code sessions in WezTerm panes and see, at a glance, which on
 - **Dimmed inactive panes.** Your focused pane stays bright. `⌘⇧D` turns the dimming off and on.
 - **Layouts.** One key opens a new tab with `claude` in every pane (2x2 or 4x2).
 - **Restore.** After a WezTerm restart, one key brings back your panes and resumes each Claude session.
-- **Calm tab.** `⌘⇧B` opens a tab with slow ASCII rain or a starry sky, to rest your eyes while Claude works. It closes by itself when a session needs you or when all work is done.
 
 | Dot | Meaning |
 | --- | --- |
@@ -35,13 +34,12 @@ Bound in `~/.wezterm.lua` (step 2 below).
 | `⌘⇧1` | New tab, 2x2 panes, `claude` in each |
 | `⌘⇧2` | New tab, 4 columns by 2 rows, `claude` in each |
 | `⌘⇧R` | Restore the layout and sessions saved before the last restart |
-| `⌘⇧B` | Open the calm tab. In it, `1` is rain, `2` is stars, any other key goes back |
 
-![Cmd+Shift+1 opens a 2 by 2 grid of Claude panes, Cmd+Shift+2 opens 4 columns by 2 rows, Cmd+Shift+R restores the layout saved before the last restart, and Cmd+Shift+B opens the calm tab.](docs/img/layouts.svg)
+![Cmd+Shift+1 opens a 2 by 2 grid of Claude panes, Cmd+Shift+2 opens 4 columns by 2 rows, and Cmd+Shift+R restores the layout saved before the last restart.](docs/img/layouts.svg)
 
 ## Quick start
 
-You need macOS, [WezTerm](https://wezterm.org), [Claude Code](https://claude.com/claude-code), `jq` and `git`. The calm tab uses the Perl that comes with macOS. Built and tested on WezTerm `20240203`.
+You need macOS, [WezTerm](https://wezterm.org), [Claude Code](https://claude.com/claude-code), `jq` and `git`. Built and tested on WezTerm `20240203`.
 
 **1. Install the hooks and status line.** This edits `~/.claude/settings.json` after saving a timestamped backup. Running it twice is safe.
 
@@ -75,8 +73,7 @@ All optional. Set them in the `env` block of `~/.claude/settings.json`.
 - **A prompt can ring twice** if you keep typing in its pane for 30 seconds or more. A sandbox network prompt or an input form rings about 6 seconds late, and a sandbox prompt within 30 seconds of another ring stays silent. A call that Claude Code denies without asking you can ring too.
 - **Pressing Esc mid-turn** turns the pane idle, with no check mark. This needs Claude Code 2.1.335 or later, and a new run of `install.sh` if you installed the kit before this was added. Without them the pane stays yellow until its next event.
 - **Usage shows `n/a`** when the numbers are older than 15 minutes.
-- **Layouts open a new tab**, since WezTerm cannot reshape live panes. Restore opens new windows with even pane sizes; close WezTerm's empty startup window. Non-Claude panes come back as plain shells, and the calm tab does not come back.
-- **The calm tab closes by itself** on a new question or prompt from any session, or when the work it saw is done: no session is working and no background work is left (a plain shell command does not count). The mouse does not close it. A session that was already waiting for you when you opened the tab does not close it until it asks again, and while it waits the tab does not count the work as done.
+- **Layouts open a new tab**, since WezTerm cannot reshape live panes. Restore opens new windows with even pane sizes; close WezTerm's empty startup window. Non-Claude panes come back as plain shells.
 - **`install.sh` also adds three small hooks** that keep Claude's replies in the terse "ultracave" style: one blocks a wordy or non-basic-English reply once so Claude rewrites it (a second miss only sets a flag, so it never loops), one restates the rule on every prompt, one nudges every 8th tool call (`SESSION_TRACKER_ULTRACAVE_EVERY`). `uninstall.sh` removes them.
 
 ## How it works
@@ -88,14 +85,14 @@ Claude Code runs a hook script on events such as a prompt, a tool call, a permis
 <details>
 <summary>Technical details</summary>
 
-- **State file:** `~/.claude/state/panes/<WEZTERM_PANE>.json` with `{"state","repo","branch","cwd","session_id","ts","since"}`, plus `"done": true` after a turn that finished by itself with no question, no scheduled wakeup and no background task left (a shell command does not count), or `"pending": true` when such work is left or a compaction ran in the middle of a turn. States: `working`, `needs-you`, `idle`. `since` is when the pane entered its state, or when its last turn ended. Which finished turns you have seen is kept in WezTerm's memory, not in a file. `<WEZTERM_PANE>.rang` next to it holds the time of the last ring. Files are wiped at WezTerm startup, because pane ids restart.
+- **State file:** `~/.claude/state/panes/<WEZTERM_PANE>.json` with `{"state","repo","branch","cwd","session_id","ts","since"}`, plus `"done": true` after a turn that finished by itself with no question, no scheduled wakeup and no background task left (a shell command does not count). States: `working`, `needs-you`, `idle`. `since` is when the pane entered its state, or when its last turn ended. Which finished turns you have seen is kept in WezTerm's memory, not in a file. `<WEZTERM_PANE>.rang` next to it holds the time of the last ring. Files are wiped at WezTerm startup, because pane ids restart.
 - **Hook events:** `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `Interrupt`, `SessionStart`, `SessionEnd`. Subagent events are ignored except permission prompts and notifications.
 - **Status line:** `statusline/statusline-command.sh`. Git data is live; the ahead count compares with `origin`'s default branch and never runs `git fetch`. Pane width comes from the first parent process with a terminal, read with `stty`.
 - **Pane numbers:** WezTerm writes `<WEZTERM_PANE>.pos` next to the state files while a tab has several panes.
 - **Layout snapshot:** `~/.claude/state/layout.json`, written every 10 seconds when it changed and holds a Claude session. At startup it moves to `layout.prev.json`, which `⌘⇧R` reads.
 - **Ultracave check:** `hooks/ultracave-check.sh` scores filler phrases, article density and long uncommon words (lists in `hooks/words/`). The flag file lives in `~/.claude/state/ultracave/<session_id>` (`SESSION_TRACKER_ULTRACAVE_DIR`); the next prompt reads it, then deletes it.
 - **Usage numbers:** read from `/tmp/.claude_usage_cache`, written by `~/.claude/fetch-usage.sh`, which is not part of this repo.
-- **Tests:** `sh tests/run.sh` (needs `jq`, `git`, `luajit` and macOS's `/usr/bin/perl` and `script`).
+- **Tests:** `sh tests/run.sh` (needs `jq`, `git` and `luajit`).
 - **Contributing:** see [`CLAUDE.md`](CLAUDE.md) for the architecture and rules that are easy to break, and [`docs/`](docs/) for the original design and plan.
 
 </details>

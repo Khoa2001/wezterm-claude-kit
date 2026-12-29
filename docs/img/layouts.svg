@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" font-family="Menlo, 'DejaVu Sans Mono', 'JetBrains Mono', monospace" role="img" aria-label="Layout hotkeys: Cmd+Shift+1 opens a new tab with a 2 by 2 grid of Claude panes, Cmd+Shift+2 opens 4 columns by 2 rows, Cmd+Shift+R restores the layout saved before the last restart and resumes each session, and Cmd+Shift+B opens a calm tab with ASCII rain or stars">
-<rect width="1000" height="420" rx="12" fill="#191724"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" font-family="Menlo, 'DejaVu Sans Mono', 'JetBrains Mono', monospace" role="img" aria-label="Layout hotkeys: Cmd+Shift+1 opens a new tab with a 2 by 2 grid of Claude panes, Cmd+Shift+2 opens 4 columns by 2 rows, and Cmd+Shift+R restores the layout saved before the last restart and resumes each session">
+<rect width="1000" height="300" rx="12" fill="#191724"/>
 <!-- card 1: 2x2 -->
 <rect x="24" y="24" width="300" height="252" rx="8" fill="#1f1d2e" stroke="#757477"/>
 <text x="42" y="52" fill="#e0def4" font-size="13" font-weight="bold" xml:space="preserve">⌘⇧1  2 × 2</text>
@@ -57,22 +57,4 @@
 <rect x="718" y="208" width="240" height="40" rx="6" fill="#2a283d" stroke="#e8b450"/>
 <text x="732" y="225" fill="#e0def4" font-size="11" xml:space="preserve">press ⌘⇧R</text>
 <text x="732" y="240" fill="#98c379" font-size="10" xml:space="preserve">panes return, claude --resume</text>
-<!-- card 4: calm tab -->
-<rect x="24" y="294" width="952" height="102" rx="8" fill="#1f1d2e" stroke="#757477"/>
-<text x="42" y="322" fill="#e0def4" font-size="13" font-weight="bold" xml:space="preserve">⌘⇧B  calm tab</text>
-<text x="42" y="342" fill="#7f7c8f" font-size="11" xml:space="preserve">slow ASCII rain or stars while Claude works</text>
-<text x="42" y="360" fill="#7f7c8f" font-size="11" xml:space="preserve">closes when a session needs you</text>
-<text x="42" y="378" fill="#7f7c8f" font-size="11" xml:space="preserve">or all work is done</text>
-<rect x="360" y="308" width="296" height="74" rx="4" fill="#2a283d" stroke="#c4a7e7"/>
-<rect x="662" y="308" width="296" height="74" rx="4" fill="#2a283d" stroke="#c4a7e7"/>
-<g fill="#61afef" font-size="11" xml:space="preserve">
-<text x="370" y="325" xml:space="preserve">  |        '            .      |</text>
-<text x="370" y="341" xml:space="preserve">       .         |                 '</text>
-<text x="370" y="357" xml:space="preserve">    '        .            |     .</text>
-<text x="370" y="373" xml:space="preserve"> _     .          _    .          _</text>
-<text x="672" y="325" xml:space="preserve">  .         *            .       +</text>
-<text x="672" y="341" xml:space="preserve">       +          \           .</text>
-<text x="672" y="357" xml:space="preserve"> .            .    \    *</text>
-<text x="672" y="373" xml:space="preserve">     *    .                 +      .</text>
-</g>
 </svg>

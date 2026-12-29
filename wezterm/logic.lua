@@ -365,35 +365,6 @@ function M.fit_cap(widths, budget, max)
 	return 0
 end
 
--- Identifies one ask of a pane: a pane that asks again while it still needs the
--- user keeps its `since`, but every ring has a new time.
-function M.ask_key(rec, rang)
-	return tostring(rec.since) .. ":" .. tostring(rang)
-end
-
--- Should the calm tab close by itself? `panes` is a list of {id=, rec=, rang=}
--- for the live panes (rec nil without a session), `baseline` maps the id (a
--- string) of each pane that already needed the user when the tab opened to its
--- ask_key, `saw_busy` is this function's second result from the last call.
--- Closes on a new ask, or when nothing is busy any more. A pane whose ask is
--- unchanged counts as busy: after a permission is granted it keeps "needs-you"
--- until the tool ends. Returns close, saw_busy.
-function M.calm_should_close(panes, baseline, saw_busy)
-	local busy = false
-	for _, pane in ipairs(panes) do
-		local rec = pane.rec
-		if rec and rec.state == "needs-you" then
-			if M.ask_key(rec, pane.rang) ~= baseline[tostring(pane.id)] then
-				return true, true
-			end
-			busy = true
-		elseif rec and (rec.state == "working" or (rec.state == "idle" and rec.pending == true)) then
-			busy = true
-		end
-	end
-	return saw_busy == true and not busy, saw_busy == true or busy
-end
-
 -- Copy of `defaults` with each "#rrggbb" value of `palette` laid over it.
 -- Anything else is ignored, so a typo in a config cannot break the tab bar.
 function M.merge_palette(defaults, palette)
