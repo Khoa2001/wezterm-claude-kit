@@ -309,9 +309,10 @@ test_job_inside_waits() {
 test_job_several() {
   p=$(new_tmp)/p
   sleep 30 & other=$!
-  job "$p" $$ pct=43 "since=$(ago 50)"
-  job "$p" "$other" label=golden "since=$(ago 5)"
-  assert_contains "newest, and how many more" "$(jobs_line "$p")" "│ golden 5s +1 │"
+  # Whole minutes: a count of seconds can move on before the line is drawn.
+  job "$p" $$ pct=43 "since=$(ago 250)"
+  job "$p" "$other" label=golden "since=$(ago 70)"
+  assert_contains "newest, and how many more" "$(jobs_line "$p")" "│ golden 1m +1 │"
   job "$p" "$other" label=golden state=ok
   assert_eq "a job that goes on before one that ended" "api │ check 43% │ 41%" "$(jobs_line "$p")"
   rm "$p/$other"
@@ -345,8 +346,8 @@ test_job_faults_show_nothing() {
   assert_eq "a number like 08" "api │ 41%" "$(jobs_line "$p" 2>&1)"
   job "$p" $$ 'label=a\033[31m'
   assert_eq "a label with an escape" "api │ 41%" "$(jobs_line "$p" 2>&1)"
-  job "$p" $$ pct=x ends=y step='%s'
-  assert_contains "bad extras are left out" "$(jobs_line "$p" 2>&1)" "│ check 0s │"
+  job "$p" $$ pct=x ends=y step='%s' "since=$(ago 70)"
+  assert_contains "bad extras are left out" "$(jobs_line "$p" 2>&1)" "│ check 1m │"
 }
 
 test_job_in_narrow_pane() {
