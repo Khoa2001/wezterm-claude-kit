@@ -279,26 +279,32 @@ local USAGE_NA = { { text = "usage n/a" } }
 -- Usage as colorable pieces: { text =, tone = } with tone from usage_level.
 -- lines: the 4 lines of the usage cache (5h pct, 7d pct, 5h reset ISO, 7d reset ISO).
 -- compact drops the reset countdowns and keeps the percents.
+-- A window with an empty percent is left out: verified Claude Ultra accounts
+-- have no 5-hour limit.
 function M.usage_segments(lines, age_seconds, now_epoch, compact)
 	if
 		type(lines) ~= "table"
 		or #lines < 4
 		or not age_seconds
 		or age_seconds > MAX_CACHE_AGE
-		or lines[1] == ""
-		or lines[2] == ""
+		or (lines[1] == "" and lines[2] == "")
 	then
 		return USAGE_NA
 	end
 	local out = {}
 	local function window(pct, reset_iso, label)
+		if pct == "" then
+			return
+		end
+		if #out > 0 then
+			out[#out + 1] = { text = " │ " }
+		end
 		if not compact then
 			out[#out + 1] = { text = (countdown(reset_iso, now_epoch) or label) .. " " }
 		end
 		out[#out + 1] = { text = pct .. "%", tone = M.usage_level(pct) }
 	end
 	window(lines[1], lines[3], "5h")
-	out[#out + 1] = { text = " │ " }
 	window(lines[2], lines[4], "7d")
 	return out
 end
