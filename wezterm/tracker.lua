@@ -111,14 +111,15 @@ local function mark_seen_in_view()
 	end
 end
 
--- Title of a tab: the one the user set, else Claude's task title of the focused
--- pane, else its branch or repo, else the plain pane title.
+-- Title of a tab: the one the user set, else the saved task the focused pane
+-- picked up, else Claude's task title of that pane, else its branch or repo,
+-- else the plain pane title.
 local function title_of(tab_title, pane_id, pane_title)
 	if type(tab_title) == "string" and tab_title ~= "" then
 		return tab_title
 	end
 	local rec = M.state_of(pane_id)
-	return rec and (logic.task_title(pane_title) or logic.short_label(rec)) or pane_title or ""
+	return rec and (logic.picked_task(rec) or logic.task_title(pane_title) or logic.short_label(rec)) or pane_title or ""
 end
 
 -- What a tab should show: `state` is the worst state among its Claude panes
@@ -486,8 +487,9 @@ end
 local last_redraw = {}
 
 -- What the window's tabs show right now: `widths` are the natural widths of the
--- whole tabs, `drawn` is one string with each tab's state and unseen mark (same
--- rules as tab_view).
+-- whole tabs, `drawn` is one string with each tab's state, unseen mark (same
+-- rules as tab_view) and picked up task. A new pane title redraws by itself, a
+-- task in the state file does not.
 local function read_tabs(window)
 	local watched = window_focused(window:window_id()) and window:active_tab():tab_id()
 	local widths, drawn = {}, {}
@@ -507,6 +509,7 @@ local function read_tabs(window)
 		widths[i] = wezterm.column_width(i .. " " .. title) + tab_extra(state)
 		local unseen = logic.tab_unseen(any_unseen, state, tab:tab_id() == watched)
 		drawn[i] = tab:tab_id() .. ":" .. tostring(state) .. (unseen and ":unseen" or "")
+			.. ":" .. (logic.picked_task(M.state_of(active:pane_id())) or "")
 	end
 	return widths, table.concat(drawn, ",")
 end
