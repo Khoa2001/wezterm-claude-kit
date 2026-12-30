@@ -8,7 +8,7 @@ Run several Claude Code sessions in WezTerm panes and see, at a glance, which on
 
 ## What you get
 
-- **Tab bar.** Each tab shows its number, Claude's title for the task and a dot for its busiest state. A session that picked up a saved task with `/phylactery <task>` shows that task name instead. Before a session has a title, the tab shows its branch, or the repo on `main`. Long titles are cut so all tabs fit the window; with very many tabs only the numbers stay. A tab that needs you turns rose. A tab whose session finished a turn you have not looked at yet gets a green check mark, until you open it. The right side shows your 5-hour and 7-day usage (only the 7-day one when your plan has no 5-hour limit), without the reset times in a narrow window or when the tabs need the room.
+- **Tab bar.** Each tab shows its number, Claude's title for the task and a dot for its busiest state. A session that picked up a saved task with `/phylactery <task>` shows that task name instead. Before a session has a title, the tab shows its branch, or the repo on `main`. Long titles are cut so all tabs fit the window; with very many tabs only the numbers stay. A tab that needs you turns rose. A tab whose session finished a turn you have not looked at yet turns green with a check mark, until you open it. The right side shows your 5-hour and 7-day usage (only the 7-day one when your plan has no 5-hour limit), without the reset times in a narrow window or when the tabs need the room.
 - **A look for tabs with one pane.** Optional. A column of text in the middle of a wide window, a soft gradient, a faint picture that belongs to the repo, and a tint for the session's state: yellow while it works, rose when it needs you, green after a finished turn. Tabs with several panes stay plain.
 - **Status line per pane.** Repo, branch, changed lines (`±N`), commits ahead (`↑N`), a running heavy script (`check 43% ~6m`) and context percent (green, amber, rose). With several panes in a tab, each gets a numbered badge in its own color. It shortens itself to fit narrow panes and always keeps the context percent.
 - **A sound when a session needs you.** Four quick kalimba notes for a permission prompt, a question, a plan to approve, an input form, a failed turn or a turn that ends with a question to you. A turn that just finishes stays silent. See [Settings](#settings) to change it or turn it off.
@@ -19,7 +19,7 @@ Run several Claude Code sessions in WezTerm panes and see, at a glance, which on
 | Dot | Meaning |
 | --- | --- |
 | green | idle: the session finished its turn, or you stopped it |
-| green check mark | done: it finished a turn you have not looked at yet |
+| green tab, check mark | done: it finished a turn you have not looked at yet |
 | yellow | working |
 | rose tab | needs you: a permission prompt, a question, a plan to approve, an MCP input form, a failed turn or a reply that ends with a question |
 

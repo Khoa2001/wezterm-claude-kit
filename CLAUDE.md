@@ -40,7 +40,7 @@ Claude hooks write per-pane state files, and two readers render them. No daemon.
 - Layout presets: `logic.preset_steps(name)` (`2x2` and `4x2`, four columns by two rows) gives the splits; the `layout-preset-<name>` events in `tracker.lua` open a new tab in the focused pane's cwd, split it and type `claude` into every pane. Live panes cannot be moved into a new shape, so a preset always builds a fresh tab. The hotkeys are bound by hand in `~/.wezterm.lua`: `EmitEvent("layout-preset-2x2")` on Cmd+Shift+1 and `EmitEvent("layout-preset-4x2")` on Cmd+Shift+2.
 - Account usage (5h/7d) is not computed here: `~/.claude/fetch-usage.sh` (outside this repo) writes `/tmp/.claude_usage_cache`, and `tracker.lua` reads it. A window the account does not have (no 5-hour limit on a verified Claude Ultra plan) is an empty line there and is left out.
 - `docs/wezterm.example.lua` is the example config the README points to (bar, split and window colors, tab handler, hotkeys, `tracker.setup`). When a hotkey or event is added or removed, update it, the README hotkey table and `docs/img/layouts.svg` together.
-- `~/.wezterm.lua` is edited by hand and not stored in this repo. Its `format-tab-title` handler calls `tracker.tab_view`, `tracker.label`, `tracker.dot` and picks the rose "needs you" tab colors and the green bold text of an unseen tab; `tracker.setup(config)` registers the right-status and startup handlers.
+- `~/.wezterm.lua` is edited by hand and not stored in this repo. Its `format-tab-title` handler calls `tracker.tab_view`, `tracker.label`, `tracker.dot` and picks the rose "needs you" tab colors and the green ones of an unseen tab; `tracker.setup(config)` registers the right-status and startup handlers.
 
 ## Rules that are easy to break
 
