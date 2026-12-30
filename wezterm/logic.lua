@@ -447,7 +447,7 @@ function M.tint_state(rec)
 	return nil
 end
 
-local GRADIENT_TOP, GRADIENT_BOTTOM, GLOW = "#27303c", "#14171c", "#3d5f8a"
+local GRADIENT_TOP, GRADIENT_BOTTOM, GLOW = "#141920", "#0a0c0f", "#2f4d73"
 
 local function layer(source, width, height, opacity)
 	return {
@@ -480,14 +480,14 @@ function M.look_background(o)
 	layers[1].vertical_offset = "-50%"
 	if o.gradient then
 		local glow = { colors = { GLOW, o.pane_bg }, orientation = { Radial = { cx = 0.92, cy = 0, radius = 0.7 } } }
-		layers[#layers + 1] = layer({ Gradient = glow }, "100%", "100%", 0.4)
+		layers[#layers + 1] = layer({ Gradient = glow }, "100%", "100%", 0.2)
 	end
 	if o.tint then
 		local tint = { colors = { o.tint, o.pane_bg }, orientation = { Linear = { angle = 90 } } }
-		layers[#layers + 1] = layer({ Gradient = tint }, "100%", "100%", 0.15)
+		layers[#layers + 1] = layer({ Gradient = tint }, "100%", "100%", 0.08)
 	end
 	if o.art then
-		local art = layer({ File = o.art.file }, o.art.width, o.art.height, 0.1)
+		local art = layer({ File = o.art.file }, o.art.width, o.art.height, 0.08)
 		art.horizontal_align = "Right"
 		art.vertical_align = "Bottom"
 		layers[#layers + 1] = art
