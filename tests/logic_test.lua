@@ -118,6 +118,19 @@ eq("short_label no repo", logic.short_label({ repo = "", branch = "main" }), nil
 eq("short_label nil record", logic.short_label(nil), nil)
 eq("short_label non-string fields", logic.short_label({ repo = 5, branch = {} }), nil)
 
+-- line under the tab bar
+eq("line one pane", logic.wants_line({ {} }, false), true)
+eq("line split", logic.wants_line({ {}, {} }, false), false)
+eq("line split zoomed", logic.wants_line({ {}, { is_zoomed = true } }, false), true)
+eq("line full screen", logic.wants_line({ {} }, true), false)
+eq("line full screen zoomed", logic.wants_line({ {}, { is_zoomed = true } }, true), false)
+eq("line no panes", logic.wants_line({}, false), false)
+eq("line colors read back", table.concat({ logic.line_colors(logic.line_background("#111111", "#222222")) }, " "), "#111111 #222222")
+eq("line colors no background", logic.line_colors(nil), nil)
+eq("line colors other background", logic.line_colors({ { source = { File = "a.png" } } }), nil)
+eq("palette without line stays off", logic.merge_palette({ bar_line = false }, { bar_line = "red" }).bar_line, false)
+eq("palette line color", logic.merge_palette({ bar_line = false }, { bar_line = "#222222" }).bar_line, "#222222")
+
 -- fit_cap: whole-tab cells in, whole-tab cap out
 eq("fit_cap room", logic.fit_cap({ 20, 30 }, 50, 60), 60)
 eq("fit_cap cuts only the longest", logic.fit_cap({ 20, 30, 40 }, 80, 60), 30)

@@ -358,8 +358,8 @@ end
 local MIN_TITLED_TAB = 12
 
 -- The widest a tab may be so that all tabs fit in `budget` cells. `widths` are
--- the natural widths of whole tabs (padding, dot, number, title), and no tab is
--- ever wider than `max`. One shared cap, so only the longest tabs get cut. 0
+-- the natural widths of whole tabs (caps, gap, dot, number, title), and no tab
+-- is ever wider than `max`. One shared cap, so only the longest tabs get cut. 0
 -- means there is no room for titles: show numbers only.
 function M.fit_cap(widths, budget, max)
 	for cap = max, math.min(max, MIN_TITLED_TAB), -1 do
@@ -372,6 +372,54 @@ function M.fit_cap(widths, budget, max)
 		end
 	end
 	return 0
+end
+
+-- Whether a window should show the line under the tab bar. `infos` is the active
+-- tab's panes_with_info(). Not next to a split: a background layer stops WezTerm
+-- from dimming the background of inactive panes. Not in full screen: next to a
+-- notch the tab bar moves down and the layer does not.
+function M.wants_line(infos, full_screen)
+	if full_screen then
+		return false
+	end
+	for _, info in ipairs(infos) do
+		if info.is_zoomed then
+			return true
+		end
+	end
+	return #infos == 1
+end
+
+local function layer(color, height, top)
+	return {
+		source = { Color = color },
+		-- Wider than the window, because WezTerm fades the edges of a layer.
+		width = "200%",
+		height = height,
+		horizontal_align = "Center",
+		vertical_align = "Top",
+		vertical_offset = top,
+		repeat_x = "NoRepeat",
+		repeat_y = "NoRepeat",
+	}
+end
+
+-- Value for config.background: the window color, then a line in `line` just
+-- below a tab bar at the top, which is one cell high.
+function M.line_background(pane_bg, line)
+	return { layer(pane_bg, "200%", "-50%"), layer(line, "1px", "1cell") }
+end
+
+-- The two colors of a background made by line_background, nil for any other.
+function M.line_colors(background)
+	local ok, pane_bg, line = pcall(function()
+		if #background == 2 and background[2].vertical_offset == "1cell" and background[2].height == "1px" then
+			return background[1].source.Color, background[2].source.Color
+		end
+	end)
+	if ok then
+		return pane_bg, line
+	end
 end
 
 -- Copy of `defaults` with each "#rrggbb" value of `palette` laid over it.

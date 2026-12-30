@@ -49,7 +49,7 @@ cd wezterm-claude-kit
 bash install.sh
 ```
 
-**2. Add the tab bar and hotkeys to `~/.wezterm.lua`.** Copy [`docs/wezterm.example.lua`](docs/wezterm.example.lua), or merge it into your config, and set the path to your clone. It has the tab handler, the hotkeys above and `tracker.setup(config)`.
+**2. Add the tab bar and hotkeys to `~/.wezterm.lua`.** Copy [`docs/wezterm.example.lua`](docs/wezterm.example.lua), or merge it into your config, and set the path to your clone. It has the bar, split and window colors, the tab handler, the hotkeys above and `tracker.setup`, which also draws a thin line under the tab bar while one pane fills the tab.
 
 **3. Restart your Claude sessions** so they load the hooks. WezTerm reloads its own config.
 
