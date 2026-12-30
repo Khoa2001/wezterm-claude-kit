@@ -374,14 +374,10 @@ function M.fit_cap(widths, budget, max)
 	return 0
 end
 
--- Whether a window should show the line under the tab bar. `infos` is the active
--- tab's panes_with_info(). Not next to a split: a background layer stops WezTerm
--- from dimming the background of inactive panes. Not in full screen: next to a
--- notch the tab bar moves down and the layer does not.
-function M.wants_line(infos, full_screen)
-	if full_screen then
-		return false
-	end
+-- Whether one pane fills the tab: the only one, or the zoomed one. `infos` is
+-- the tab's panes_with_info(). A split tab gets no background, because any
+-- background layer stops WezTerm from dimming the one of inactive panes.
+function M.fills_tab(infos)
 	for _, info in ipairs(infos) do
 		if info.is_zoomed then
 			return true
@@ -390,36 +386,145 @@ function M.wants_line(infos, full_screen)
 	return #infos == 1
 end
 
-local function layer(color, height, top)
+-- Whether a window should show the line under the tab bar. Not in full screen:
+-- next to a notch the tab bar moves down and the layer does not.
+function M.wants_line(infos, full_screen)
+	return not full_screen and M.fills_tab(infos)
+end
+
+-- True when one of the tabs has several panes. `counts` holds the number of
+-- panes of each tab.
+function M.any_split(counts)
+	for _, count in ipairs(counts) do
+		if count > 1 then
+			return true
+		end
+	end
+	return false
+end
+
+local function positive(n)
+	return type(n) == "number" and n > 0
+end
+
+-- Pixels of padding on each side that leave `columns` cells in the middle of the
+-- window, or nil when that is not more than one cell (keep the normal padding).
+function M.side_padding(columns, window_px, cell_px)
+	if not (positive(columns) and positive(window_px) and positive(cell_px)) then
+		return nil
+	end
+	local side = math.floor((window_px - columns * cell_px) / 2)
+	return side > cell_px and side or nil
+end
+
+-- Columns the window has with WezTerm's default padding of one cell on each side.
+function M.bar_cols(window_px, cell_px)
+	return math.floor(window_px / cell_px) - 2
+end
+
+-- Which of `count` pictures a repo gets: the same name always gets the same one.
+-- nil without a repo or pictures.
+function M.art_index(repo, count)
+	if type(repo) ~= "string" or repo == "" or not positive(count) then
+		return nil
+	end
+	local hash = 5381
+	for i = 1, #repo do
+		hash = (hash * 33 + repo:byte(i)) % 4294967296
+	end
+	return hash % count + 1
+end
+
+-- The state whose color tints the window, nil for none. An idle session counts
+-- only after a finished turn.
+function M.tint_state(rec)
+	if type(rec) ~= "table" then
+		return nil
+	end
+	if rec.state == "working" or rec.state == "needs-you" or (rec.state == "idle" and rec.done == true) then
+		return rec.state
+	end
+	return nil
+end
+
+local GRADIENT_TOP, GRADIENT_BOTTOM, GLOW = "#27303c", "#14171c", "#3d5f8a"
+
+local function layer(source, width, height, opacity)
 	return {
-		source = { Color = color },
-		-- Wider than the window, because WezTerm fades the edges of a layer.
-		width = "200%",
+		source = source,
+		width = width,
 		height = height,
 		horizontal_align = "Center",
 		vertical_align = "Top",
-		vertical_offset = top,
 		repeat_x = "NoRepeat",
 		repeat_y = "NoRepeat",
+		opacity = opacity,
 	}
 end
 
--- Value for config.background: the window color, then a line in `line` just
--- below a tab bar at the top, which is one cell high.
-function M.line_background(pane_bg, line)
-	return { layer(pane_bg, "200%", "-50%"), layer(line, "1px", "1cell") }
+-- Value for config.background, nil when there is nothing to draw. `o` has
+-- `pane_bg` (the window color, needed for all of it) and what to draw on it:
+-- `gradient` (true), `tint` (a color), `art` ({file=, width=, height=}, pixels)
+-- and `line` (a color; just below a tab bar at the top, which is one cell high).
+function M.look_background(o)
+	if not o.pane_bg or not (o.gradient or o.tint or o.art or o.line) then
+		return nil
+	end
+	-- The base and the line are wider than the window, because WezTerm fades the
+	-- edges of a layer. own_background knows the kit's layers by this base.
+	local base = { Color = o.pane_bg }
+	if o.gradient then
+		base = { Gradient = { colors = { GRADIENT_TOP, GRADIENT_BOTTOM }, orientation = { Linear = { angle = -60 } } } }
+	end
+	local layers = { layer(base, "200%", "200%", 1) }
+	layers[1].vertical_offset = "-50%"
+	if o.gradient then
+		local glow = { colors = { GLOW, o.pane_bg }, orientation = { Radial = { cx = 0.92, cy = 0, radius = 0.7 } } }
+		layers[#layers + 1] = layer({ Gradient = glow }, "100%", "100%", 0.4)
+	end
+	if o.tint then
+		local tint = { colors = { o.tint, o.pane_bg }, orientation = { Linear = { angle = 90 } } }
+		layers[#layers + 1] = layer({ Gradient = tint }, "100%", "100%", 0.15)
+	end
+	if o.art then
+		local art = layer({ File = o.art.file }, o.art.width, o.art.height, 0.1)
+		art.horizontal_align = "Right"
+		art.vertical_align = "Bottom"
+		layers[#layers + 1] = art
+	end
+	if o.line then
+		local line = layer({ Color = o.line }, "200%", "1px", 1)
+		line.vertical_offset = "1cell"
+		layers[#layers + 1] = line
+	end
+	return layers
 end
 
--- The two colors of a background made by line_background, nil for any other.
-function M.line_colors(background)
-	local ok, pane_bg, line = pcall(function()
-		if #background == 2 and background[2].vertical_offset == "1cell" and background[2].height == "1px" then
-			return background[1].source.Color, background[2].source.Color
-		end
+-- True for a background made by look_background.
+function M.own_background(background)
+	local ok, own = pcall(function()
+		local base = background[1]
+		return base.width == "200%" and base.height == "200%" and base.vertical_offset == "-50%"
 	end)
-	if ok then
-		return pane_bg, line
+	return ok and own
+end
+
+-- Deep equality of two values.
+function M.same(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return a == b
 	end
+	for key, value in pairs(a) do
+		if not M.same(value, b[key]) then
+			return false
+		end
+	end
+	for key in pairs(b) do
+		if a[key] == nil then
+			return false
+		end
+	end
+	return true
 end
 
 -- Copy of `defaults` with each "#rrggbb" value of `palette` laid over it.

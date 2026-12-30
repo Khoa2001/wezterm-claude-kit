@@ -69,10 +69,15 @@ config.keys = {
 }
 
 -- Usage, dimming, layouts, restore. bar_line and pane_bg draw a line under the tab
--- bar while one pane fills the tab; leave them out for no line, or when you set
--- your own config.background (the line replaces it). To match your theme, change
+-- bar while one pane fills the tab; leave out bar_line for no line.
+-- The last argument dresses up a tab with one pane: that many columns of text in
+-- the middle, a gradient, a faint picture per repo, and a tint for the state. Leave
+-- out any part, or all of it. All but the column need pane_bg, and the gradient
+-- has fixed colors. The line and these three replace your own config.background. To match your theme, change
 -- the colors at the top and pass any of: ["needs-you"], working, idle, ok, warn,
 -- hot, bar_fg.
-tracker.setup(config, { bar_bg = BAR_BG, bar_line = LINE, pane_bg = PANE_BG })
+tracker.setup(config, { bar_bg = BAR_BG, bar_line = LINE, pane_bg = PANE_BG }, {
+  column = 130, gradient = true, art = true, tint = true,
+})
 
 return config
