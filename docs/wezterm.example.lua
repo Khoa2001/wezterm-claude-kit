@@ -22,17 +22,17 @@ local CAP_LEFT, CAP_RIGHT = "\u{e0b6}", "\u{e0b4}"
 config.colors = { background = PANE_BG, split = LINE, tab_bar = { background = BAR_BG } }
 
 -- Tab: a pill with a gap after it. Dot for the busiest state, rose when a
--- session needs you, a green check mark when a session finished a turn you have
--- not looked at yet.
+-- session needs you, green with a check mark when a session finished a turn you
+-- have not looked at yet.
 wezterm.on("format-tab-title", function(tab, _, _, _, _, max_width)
   local view = tracker.tab_view(tab)
   local needs_you = view.state == "needs-you"
   local bg, fg = "#312f3d", "#9492a5"
   if tab.is_active then bg, fg = "#c4a7e7", "#111111" end
   if needs_you then bg, fg = "#eb6f92", "#111111" end
-  -- Green on the active tab's background is unreadable, so only the mark shows there.
-  local unseen_text = view.unseen and not tab.is_active
-  if unseen_text then fg = "#98c379" end
+  -- The active tab keeps its color, so only the check mark shows there.
+  local done = view.unseen and not tab.is_active
+  if done then bg, fg = "#98c379", "#111111" end
 
   local items = {
     { Background = { Color = BAR_BG } },
@@ -40,7 +40,7 @@ wezterm.on("format-tab-title", function(tab, _, _, _, _, max_width)
     { Text = CAP_LEFT },
     { Background = { Color = bg } },
     { Foreground = { Color = fg } },
-    { Attribute = { Intensity = unseen_text and "Bold" or "Normal" } },
+    { Attribute = { Intensity = done and "Bold" or "Normal" } },
   }
   for _, item in ipairs(tracker.dot(view.state, (needs_you or view.unseen) and fg or nil, view.unseen)) do
     table.insert(items, item)
