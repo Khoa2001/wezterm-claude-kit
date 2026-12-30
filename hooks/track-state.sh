@@ -28,6 +28,8 @@ main() {
   # with no letter or digit after it.
   # pending: work that will wake the session by itself (any background task,
   # scheduled wakeups). A background shell is left out: a dev server never ends.
+  # task: the name in "/phylactery <task>", which picks a saved task up. With
+  # more words after it, only a name with a dash counts ("save this" is no name).
   fields=$(printf '%s' "$input" | jq -r '
     def ask:
       (.last_assistant_message // "" | tostring)
@@ -37,13 +39,19 @@ main() {
     def pending:
       ([.background_tasks[]? | select((.type? // "") != "shell")] | length) > 0
       or ([.session_crons[]?] | length) > 0;
+    def task:
+      (.prompt // "" | tostring)
+      | (capture("\\A/phylactery[ \\t]+(?<t>[A-Za-z0-9._-]+)\\s*\\z")
+         // capture("\\A/phylactery[ \\t]+(?<t>[A-Za-z0-9._]+-[A-Za-z0-9._-]+)\\s")
+         // {t: ""}) | .t;
     def flag(f): if (try f catch false) then "1" else "" end;
     (.hook_event_name // "") as $ev
     | [$ev, .session_id // "", .cwd // "", .notification_type // "", .agent_id // "", .tool_name // "",
        .source // "", flag(.stop_hook_active == true),
-       (if $ev == "Stop" then flag(ask) else "" end), (if $ev == "Stop" then flag(pending) else "" end)]
+       (if $ev == "Stop" then flag(ask) else "" end), (if $ev == "Stop" then flag(pending) else "" end),
+       (if $ev == "UserPromptSubmit" then task else "" end)]
     | join("\u001f")' 2>/dev/null) || return 0
-  IFS=$us read -r event sid cwd ntype agent tool source again ask pending <<EOF
+  IFS=$us read -r event sid cwd ntype agent tool source again ask pending task <<EOF
 $fields
 EOF
   [ -n "$event" ] || return 0
@@ -118,6 +126,28 @@ EOF
     find "$dir" -maxdepth 1 \( -name '*.json' -o -name '*.rang' \) -mtime +7 -delete 2>/dev/null
   fi
 
+  # The picked up task names the tab. It is kept per session, not per pane: /clear
+  # starts a new session and drops the name, a resumed session finds it again, and
+  # parallel hooks that rewrite the state file cannot lose it.
+  tasks=${SESSION_TRACKER_TASK_DIR:-$HOME/.claude/state/tasks}
+  case $sid in
+    ''|*[!A-Za-z0-9_-]*) task= ;;
+    *)
+      if [ -n "$task" ]; then
+        # Written aside and moved, so a parallel hook never reads half a file.
+        mkdir -p "$tasks" 2>/dev/null &&
+          printf '%s\n' "$task" 2>/dev/null > "$tasks/.$sid.$$" &&
+          mv -f "$tasks/.$sid.$$" "$tasks/$sid" 2>/dev/null
+      elif [ -f "$tasks/$sid" ]; then
+        IFS= read -r task 2>/dev/null < "$tasks/$sid" || task=
+        # Still in use: keep it out of the prune below.
+        [ "$event" = SessionStart ] && touch "$tasks/$sid" 2>/dev/null
+      fi ;;
+  esac
+  if [ "$event" = SessionStart ] && [ -d "$tasks" ]; then
+    find "$tasks" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null
+  fi
+
   # Remember when the pane entered its current state: keep the old `since`
   # while the state is unchanged, unless this is a new turn end (fresh). A
   # missing or corrupt old file starts fresh.
@@ -148,9 +178,10 @@ EOF
   tmp=$(mktemp "$dir/.tmp.XXXXXX" 2>/dev/null) || return 0
   if jq -n --arg state "$state" --arg repo "$repo" \
        --arg branch "$branch" --arg cwd "$cwd" --arg sid "$sid" \
-       --arg ts "$now" --arg since "$since" --arg finished "$finished" \
+       --arg ts "$now" --arg since "$since" --arg finished "$finished" --arg task "$task" \
        '{state:$state, repo:$repo, branch:$branch, cwd:$cwd, session_id:$sid, ts:($ts|tonumber), since:($since|tonumber)}
-        + (if $finished == "1" then {done:true} else {} end)' \
+        + (if $finished == "1" then {done:true} else {} end)
+        + (if $task != "" then {task:$task} else {} end)' \
        > "$tmp" 2>/dev/null; then
     mv -f "$tmp" "$file" 2>/dev/null || { rm -f "$tmp"; return 0; }
   else

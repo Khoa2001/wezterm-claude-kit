@@ -331,6 +331,15 @@ function M.task_title(raw)
 	return title
 end
 
+-- The saved task this session picked up with "/phylactery <task>", from the
+-- pane's state record. nil when it picked none up.
+function M.picked_task(rec)
+	if type(rec) ~= "table" or type(rec.task) ~= "string" or rec.task == "" then
+		return nil
+	end
+	return rec.task
+end
+
 -- Short tab title from a pane's state record, for a session with no task title
 -- yet: the branch without its "feat/" part, or the repo on the default branch.
 -- nil without a repo.

@@ -100,6 +100,13 @@ eq("task_title empty", logic.task_title(""), nil)
 eq("task_title glyph only", logic.task_title("✳ "), nil)
 eq("task_title nil", logic.task_title(nil), nil)
 
+-- picked_task
+eq("picked_task", logic.picked_task({ task = "parent-payments" }), "parent-payments")
+eq("picked_task none", logic.picked_task({ repo = "web" }), nil)
+eq("picked_task empty", logic.picked_task({ task = "" }), nil)
+eq("picked_task non-string", logic.picked_task({ task = 5 }), nil)
+eq("picked_task nil record", logic.picked_task(nil), nil)
+
 -- short_label
 eq("short_label drops the type", logic.short_label({ repo = "web", branch = "feat/dark-mode" }), "dark-mode")
 eq("short_label drops one part", logic.short_label({ repo = "web", branch = "feat/ui/dark" }), "ui/dark")

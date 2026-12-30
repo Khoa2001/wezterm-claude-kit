@@ -5,6 +5,8 @@ HOOK="$HERE/../hooks/track-state.sh"
 
 # Never play real sounds from tests; sound tests opt in.
 export SESSION_TRACKER_SOUND_NEEDS=""
+# Never write to the real task names.
+export SESSION_TRACKER_TASK_DIR="$TEST_TMP_ROOT/tasks"
 
 # fire EVENT [EXTRA_JSON_FIELDS]
 # Pipes a hook payload into the hook. Uses $SD as state dir, $CWD (default $PWD),
@@ -139,6 +141,66 @@ test_state_file_has_expected_fields() {
   assert_eq "ts is a number" number "$(jq -r '.ts | type' "$SD/7.json")"
   fire Stop
   assert_eq "finished turn adds done" "branch,cwd,done,repo,session_id,since,state,ts" "$(jq -r 'keys | join(",")' "$SD/7.json")"
+}
+
+# task_after PROMPT -> the task in pane 7 after PROMPT (JSON string body) in a new session
+task_after() {
+  SD=$(new_tmp); SESSION_TRACKER_TASK_DIR="$SD/tasks"
+  fire UserPromptSubmit "\"prompt\":\"$1\""
+  jq -r '.task // "none"' "$SD/7.json"
+}
+
+test_phylactery_names_the_task() {
+  assert_eq "task name" parent-payments "$(task_after '/phylactery parent-payments')"
+  assert_eq "task name, spaces around" parent-payments "$(task_after '/phylactery   parent-payments  ')"
+  assert_eq "task name of one word" payments "$(task_after '/phylactery payments')"
+  assert_eq "task name, more words" parent-payments "$(task_after '/phylactery parent-payments start with PR 3')"
+  assert_eq "task name, more lines" parent-payments "$(task_after '/phylactery parent-payments\nstart with PR 3')"
+  assert_eq "save has no name" none "$(task_after '/phylactery')"
+  assert_eq "plain words are no name" none "$(task_after '/phylactery save this')"
+  assert_eq "a path is no name" none "$(task_after '/phylactery ../../x-y')"
+  assert_eq "other command" none "$(task_after '/phylactery-x parent-payments')"
+  assert_eq "command inside a sentence" none "$(task_after 'run /phylactery parent-payments')"
+  assert_eq "command on a later line" none "$(task_after 'see this\n/phylactery parent-payments')"
+  assert_eq "other prompt" none "$(task_after 'fix login-bug')"
+}
+
+test_task_lives_with_its_session() {
+  SD=$(new_tmp); SESSION_TRACKER_TASK_DIR="$SD/tasks"
+  task() { jq -r '.task // "none"' "$SD/7.json"; }
+  fire UserPromptSubmit '"prompt":"/phylactery one-task"'
+  fire PreToolUse; fire Stop
+  assert_eq "task kept through the turn" one-task "$(task)"
+  fire UserPromptSubmit '"prompt":"go on"'
+  assert_eq "task kept on the next prompt" one-task "$(task)"
+  fire UserPromptSubmit '"prompt":"/phylactery"'
+  assert_eq "task kept on save" one-task "$(task)"
+  fire SessionEnd
+  fire SessionStart '"source":"clear","session_id":"s2"'
+  assert_eq "new session after /clear has no task" none "$(task)"
+  fire SessionStart '"source":"resume"'
+  assert_eq "resumed session has its task again" one-task "$(task)"
+  fire UserPromptSubmit '"prompt":"/phylactery two-task"'
+  assert_eq "a new pick up replaces it" two-task "$(task)"
+  fire UserPromptSubmit '"prompt":"/phylactery bad-id","session_id":"../s3"'
+  assert_file_missing "odd session id writes nothing" "$SD/s3"
+  touch -t "$(date -v-40d +%Y%m%d%H%M)" "$SD/tasks/s1"
+  fire SessionStart
+  assert_eq "resume after 40 days shows the task" two-task "$(task)"
+  fire UserPromptSubmit
+  assert_eq "resume after 40 days keeps the task" two-task "$(task)"
+  assert_eq "only the task file is left" s1 "$(ls -A "$SD/tasks")"
+  touch -t "$(date -v-40d +%Y%m%d%H%M)" "$SD/tasks/s1"
+  fire SessionStart '"session_id":"s2"'
+  assert_file_missing "old task name pruned" "$SD/tasks/s1"
+}
+
+test_unwritable_task_dir_is_harmless() {
+  SD=$(new_tmp); : > "$SD/afile"; SESSION_TRACKER_TASK_DIR="$SD/afile/tasks"
+  out=$(fire UserPromptSubmit '"prompt":"/phylactery one-task"' 2>&1); rc=$?
+  assert_eq "exit 0, unwritable task dir" 0 "$rc"
+  assert_eq "no output, unwritable task dir" "" "$out"
+  assert_eq "state still written" working "$(state)"
 }
 
 # stop MESSAGE [EXTRA_JSON_FIELDS] -> a Stop whose reply is MESSAGE (JSON string body)
@@ -535,7 +597,9 @@ for t in test_maps_working_events test_maps_needs_you_events \
   test_since_without_old_field_is_now test_since_with_corrupt_old_file \
   test_stop_with_question_is_needs_you test_stop_without_question_is_idle_and_done \
   test_sessionstart_is_not_done test_pending_work_is_not_done \
-  test_each_stop_gets_a_new_since test_interrupt; do
+  test_each_stop_gets_a_new_since test_interrupt \
+  test_phylactery_names_the_task test_task_lives_with_its_session \
+  test_unwritable_task_dir_is_harmless; do
   ( "$t" )
 done
 
