@@ -170,15 +170,16 @@ function M.dot(state, color, unseen)
 	return { { Foreground = { Color = c } }, { Text = unseen and "✓ " or "● " } }
 end
 
--- Cells of a tab around its label: one space on each side, plus the dot.
+-- Cells of a tab around its label: a round cap on each side and the gap after
+-- the tab (all drawn by format-tab-title), plus the dot.
 local function tab_extra(state)
-	return 2 + (COLORS[state] and 2 or 0)
+	return 3 + (COLORS[state] and 2 or 0)
 end
 
--- Tab text: "<number> <title>", cut so that the whole tab (this text, the dot
--- and one space on each side) fits the window. Only the number when there is no
--- room for titles. `view` comes from tab_view, `max_width` from
--- format-tab-title. Never raises.
+-- Tab text: "<number> <title>", cut so that the whole tab (this text and what
+-- tab_extra counts) fits the window. Only the number when there is no room for
+-- titles. `view` comes from tab_view, `max_width` from format-tab-title. Never
+-- raises.
 function M.label(tab, view, max_width)
 	local number = tostring(tab.tab_index + 1)
 	local text = number .. " " .. (view.title or "")
@@ -566,10 +567,27 @@ local function set_override(window, key, value)
 	window:set_config_overrides(overrides)
 end
 
+-- Shows or hides the line under the tab bar (see logic.wants_line). `colors` has
+-- `pane_bg` and `bar_line`; without both there is no line, and one left over from
+-- before a config reload goes away.
+local function update_line(window, colors)
+	local want = colors.pane_bg
+		and colors.bar_line
+		and logic.wants_line(window:active_tab():panes_with_info(), window:get_dimensions().is_full_screen)
+	local pane_bg, line = logic.line_colors((window:get_config_overrides() or {}).background)
+	if want and (pane_bg ~= colors.pane_bg or line ~= colors.bar_line) then
+		set_override(window, "background", logic.line_background(colors.pane_bg, colors.bar_line))
+	elseif not want and line then
+		set_override(window, "background", nil)
+	end
+end
+
 -- `palette` (optional) recolors the dots and the right status. Keys: "needs-you",
--- working, idle, ok, warn, hot, bar_bg, bar_fg.
+-- working, idle, ok, warn, hot, bar_bg, bar_fg. With both `bar_line` and `pane_bg`
+-- (the window background) it also draws a line under the tab bar.
 function M.setup(config, palette)
 	COLORS = logic.merge_palette(COLORS, palette)
+	local line_colors = logic.merge_palette({ bar_line = false, pane_bg = false }, palette)
 	config.status_update_interval = 1000
 	config.inactive_pane_hsb = DIM_HSB
 
@@ -591,6 +609,7 @@ function M.setup(config, palette)
 		note_focus(window)
 		pcall(write_positions)
 		pcall(write_layout)
+		pcall(update_line, window, line_colors)
 		local now = os.time()
 		local wid = window:window_id()
 		local caps = global_table("session_tracker_caps")
