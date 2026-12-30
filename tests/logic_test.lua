@@ -125,9 +125,69 @@ eq("line split zoomed", logic.wants_line({ {}, { is_zoomed = true } }, false), t
 eq("line full screen", logic.wants_line({ {} }, true), false)
 eq("line full screen zoomed", logic.wants_line({ {}, { is_zoomed = true } }, true), false)
 eq("line no panes", logic.wants_line({}, false), false)
-eq("line colors read back", table.concat({ logic.line_colors(logic.line_background("#111111", "#222222")) }, " "), "#111111 #222222")
-eq("line colors no background", logic.line_colors(nil), nil)
-eq("line colors other background", logic.line_colors({ { source = { File = "a.png" } } }), nil)
+
+-- single-pane look: column
+eq("fills_tab one pane", logic.fills_tab({ {} }), true)
+eq("fills_tab split", logic.fills_tab({ {}, {} }), false)
+eq("fills_tab zoomed", logic.fills_tab({ {}, { is_zoomed = true } }), true)
+eq("any_split none", logic.any_split({ 1, 1 }), false)
+eq("any_split one", logic.any_split({ 1, 2 }), true)
+eq("side_padding", logic.side_padding(130, 1728, 9), 279)
+eq("side_padding just enough", logic.side_padding(130, 1190, 9), 10)
+eq("side_padding too narrow", logic.side_padding(130, 1188, 9), nil)
+eq("side_padding narrower than the column", logic.side_padding(130, 500, 9), nil)
+eq("side_padding no size", logic.side_padding(130, 0, 0), nil)
+eq("side_padding no column", logic.side_padding(nil, 1728, 9), nil)
+eq("bar_cols", logic.bar_cols(1920, 7), 272)
+
+-- single-pane look: art and tint
+eq("art_index same repo", logic.art_index("web", 6), logic.art_index("web", 6))
+local art_ok, art_seen = true, {}
+for _, repo in ipairs({ "web", "api", "docs", "mobile", "infra", "tools", "x", "a-much-longer-repo-name-than-the-others" }) do
+	local i = logic.art_index(repo, 6)
+	art_ok = art_ok and i >= 1 and i <= 6 and i % 1 == 0
+	art_seen[i] = true
+end
+eq("art_index in range", art_ok, true)
+eq("art_index spreads", next(art_seen, next(art_seen)) ~= nil, true)
+eq("art_index empty repo", logic.art_index("", 6), nil)
+eq("art_index no repo", logic.art_index(nil, 6), nil)
+eq("art_index no art", logic.art_index("web", 0), nil)
+eq("tint working", logic.tint_state({ state = "working" }), "working")
+eq("tint needs-you", logic.tint_state({ state = "needs-you" }), "needs-you")
+eq("tint finished turn", logic.tint_state({ state = "idle", done = true }), "idle")
+eq("tint fresh session", logic.tint_state({ state = "idle" }), nil)
+eq("tint unknown state", logic.tint_state({ state = "odd" }), nil)
+eq("tint no record", logic.tint_state(nil), nil)
+
+-- single-pane look: background layers
+local full = logic.look_background({
+	pane_bg = "#111111",
+	gradient = true,
+	tint = "#222222",
+	art = { file = "a.png", width = 600, height = 400 },
+	line = "#333333",
+})
+eq("look layers", #full, 5)
+eq("look base is the gradient", full[1].source.Gradient ~= nil, true)
+eq("look glow", full[2].source.Gradient.orientation.Radial ~= nil, true)
+eq("look tint", full[3].source.Gradient.colors[1], "#222222")
+eq("look art", full[4].source.File .. " " .. full[4].width .. "x" .. full[4].height, "a.png 600x400")
+eq("look line", full[5].source.Color, "#333333")
+local plain = logic.look_background({ pane_bg = "#111111", line = "#333333" })
+eq("look only the line", #plain .. " " .. plain[1].source.Color, "2 #111111")
+eq("look nothing to draw", logic.look_background({ pane_bg = "#111111" }), nil)
+eq("look no window color", logic.look_background({ gradient = true }), nil)
+eq("own background", logic.own_background(full), true)
+eq("own background only the line", logic.own_background(plain), true)
+eq("own background foreign", logic.own_background({ { source = { File = "a.png" } } }), false)
+eq("own background none", logic.own_background(nil), false)
+eq("same equal", logic.same({ 1, { a = "x" } }, { 1, { a = "x" } }), true)
+eq("same changed", logic.same({ 1, { a = "x" } }, { 1, { a = "y" } }), false)
+eq("same missing key", logic.same({ a = 1, b = 2 }, { a = 1 }), false)
+eq("same extra key", logic.same({ a = 1 }, { a = 1, b = 2 }), false)
+eq("same nil", logic.same(nil, nil), true)
+eq("same table and nil", logic.same({}, nil), false)
 eq("palette without line stays off", logic.merge_palette({ bar_line = false }, { bar_line = "red" }).bar_line, false)
 eq("palette line color", logic.merge_palette({ bar_line = false }, { bar_line = "#222222" }).bar_line, "#222222")
 

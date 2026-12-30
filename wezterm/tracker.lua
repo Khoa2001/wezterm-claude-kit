@@ -1,5 +1,5 @@
--- WezTerm glue for the session tracker: tab titles and dots, and account
--- usage on the right of the tab bar. State files are written by
+-- WezTerm glue for the session tracker: tab titles and dots, account usage on
+-- the right of the tab bar, and the look of a tab with one pane. State files are written by
 -- hooks/track-state.sh as <state dir>/<pane id>.json.
 --
 -- API facts verified against WezTerm 20240203 in a scratch instance:
@@ -75,6 +75,8 @@ end
 --   session_tracker_focused: window id -> true while the window has focus
 --   session_tracker_drawn: window id -> what its tabs showed at the last tick
 --   session_tracker_caps: window id -> widest a tab may be (see logic.fit_cap)
+--   session_tracker_padding: side padding in pixels -> true when the kit set it
+--   session_tracker_hold: window id -> until when it gets no side padding
 local function global_table(name)
 	if not wezterm.GLOBAL[name] then
 		wezterm.GLOBAL[name] = {}
@@ -396,6 +398,12 @@ local function archive_layout()
 	end
 end
 
+-- Keeps the side padding off a window while its panes get built: WezTerm resizes
+-- nested splits unevenly. The time limit is for a build that fails half way.
+local function hold_padding(window_id, on)
+	global_table("session_tracker_hold")[tostring(window_id)] = on and os.time() + 5 or 0
+end
+
 -- Opens the saved windows, tabs and panes, and resumes each Claude session.
 -- Returns true when nothing failed.
 local function restore_layout()
@@ -416,7 +424,9 @@ local function restore_layout()
 				local pane
 				if not mux_window then
 					_, pane, mux_window = wezterm.mux.spawn_window(spawn_args(first))
+					hold_padding(mux_window:window_id(), true)
 				else
+					hold_padding(mux_window:window_id(), true)
 					_, pane = mux_window:spawn_tab(spawn_args(first))
 				end
 				local made = {}
@@ -436,6 +446,9 @@ local function restore_layout()
 				end
 			end)
 			all_ok = all_ok and ok
+		end
+		if mux_window then
+			hold_padding(mux_window:window_id(), false)
 		end
 	end
 	if all_ok then
@@ -523,12 +536,30 @@ local NEW_TAB_CELLS = 3
 -- config.tab_max_width, read once: effective_config copies the whole config.
 local tab_max_width
 
+-- Width of one cell in pixels.
+local function cell_width(window)
+	local size = window:active_tab():get_size()
+	return size.pixel_width / size.cols
+end
+
+-- The window_padding override of a window if the kit set it, else nil. Known by
+-- its value: on a workspace switch the window keeps it under another window id.
+local function kit_padding(window)
+	local padding = (window:get_config_overrides() or {}).window_padding
+	local own = padding and padding.left == padding.right and global_table("session_tracker_padding")[tostring(padding.left)]
+	return own and padding or nil
+end
+
 -- The usage pieces for the right status and the tab cap that goes with them:
 -- the full usage when every tab fits next to it, else the compact one. Narrow
 -- windows (COMPACT_COLS) always get the compact one.
 local function fit_window(window, widths)
 	tab_max_width = tab_max_width or window:effective_config().tab_max_width
 	local cols = window:active_tab():get_size().cols
+	if kit_padding(window) then
+		-- The tab bar is as wide as the window, the panes are not.
+		cols = logic.bar_cols(window:get_dimensions().pixel_width, cell_width(window))
+	end
 	local function cap_beside(segs)
 		local status = 2 -- one space on each side
 		for _, seg in ipairs(segs) do
@@ -567,27 +598,100 @@ local function set_override(window, key, value)
 	window:set_config_overrides(overrides)
 end
 
--- Shows or hides the line under the tab bar (see logic.wants_line). `colors` has
--- `pane_bg` and `bar_line`; without both there is no line, and one left over from
--- before a config reload goes away.
-local function update_line(window, colors)
-	local want = colors.pane_bg
-		and colors.bar_line
-		and logic.wants_line(window:active_tab():panes_with_info(), window:get_dimensions().is_full_screen)
-	local pane_bg, line = logic.line_colors((window:get_config_overrides() or {}).background)
-	if want and (pane_bg ~= colors.pane_bg or line ~= colors.bar_line) then
-		set_override(window, "background", logic.line_background(colors.pane_bg, colors.bar_line))
-	elseif not want and line then
+-- Side padding a window should have now, nil for its normal padding. None while
+-- any tab of the window is split: padding resizes the tabs in the background
+-- too, and WezTerm resizes nested splits unevenly.
+local function wanted_padding(window, columns)
+	local hold = global_table("session_tracker_hold")[tostring(window:window_id())]
+	if not columns or (hold and hold > os.time()) then
+		return nil
+	end
+	local counts = {}
+	for i, tab in ipairs(window:mux_window():tabs()) do
+		counts[i] = #tab:panes()
+	end
+	if logic.any_split(counts) then
+		return nil
+	end
+	return logic.side_padding(columns, window:get_dimensions().pixel_width, cell_width(window))
+end
+
+-- Centers the text column (see wanted_padding). `normal` is the config's own
+-- window_padding. An override the kit did not write stays when no column is
+-- wanted.
+local function update_padding(window, columns, normal)
+	local side = wanted_padding(window, columns)
+	local value
+	if side then
+		value = { left = side, right = side, top = normal.top or "0.5cell", bottom = normal.bottom or "0.5cell" }
+		global_table("session_tracker_padding")[tostring(side)] = true
+	end
+	if not logic.same(kit_padding(window), value) then
+		set_override(window, "window_padding", value)
+	end
+end
+
+-- Picture for a repo, 36% of the window wide (they are 3:2), nil for none.
+local function art_for(rec, files, window_px)
+	local index = rec and logic.art_index(rec.repo, #files)
+	if not index then
+		return nil
+	end
+	local width = math.floor(window_px * 0.36)
+	return { file = files[index], width = width, height = math.floor(width * 2 / 3) }
+end
+
+-- Sets the background of a window whose active tab shows one pane, and takes it
+-- away from any other. `colors` has `pane_bg` and `bar_line` (false when not
+-- given). A background the kit did not make is replaced, but never taken away.
+local function update_background(window, colors, look, art_files)
+	local tab = window:active_tab()
+	local infos = tab:panes_with_info()
+	local dims = window:get_dimensions()
+	local want
+	if logic.fills_tab(infos) then
+		local rec = M.state_of(tab:active_pane():pane_id())
+		local tint = look.tint and logic.tint_state(rec)
+		want = logic.look_background({
+			pane_bg = colors.pane_bg,
+			line = colors.bar_line and logic.wants_line(infos, dims.is_full_screen) and colors.bar_line,
+			gradient = look.gradient,
+			tint = tint and COLORS[tint],
+			art = look.art and art_for(rec, art_files, dims.pixel_width),
+		})
+	end
+	local current = (window:get_config_overrides() or {}).background
+	if want and not logic.same(current, want) then
+		set_override(window, "background", want)
+	elseif not want and logic.own_background(current) then
 		set_override(window, "background", nil)
 	end
 end
 
--- `palette` (optional) recolors the dots and the right status. Keys: "needs-you",
+-- The pictures in the art folder next to this file.
+local function art_files()
+	local ok, files = pcall(function()
+		local dir = package.searchpath("logic", package.path):match("^(.*)/")
+		local found = wezterm.glob(dir .. "/art/*.png")
+		table.sort(found)
+		return found
+	end)
+	return ok and files or {}
+end
+
+-- `palette` (optional) recolors the dots, the right status and the tint. Keys: "needs-you",
 -- working, idle, ok, warn, hot, bar_bg, bar_fg. With both `bar_line` and `pane_bg`
 -- (the window background) it also draws a line under the tab bar.
-function M.setup(config, palette)
+-- `look` (optional) dresses up a tab with one pane: `column` (a number: that many
+-- columns of text in the middle, while no tab of the window is split), `gradient`,
+-- `art` (a faint picture per repo) and `tint` (the color of the session's state).
+-- The last three are true or left out, and need `pane_bg`.
+function M.setup(config, palette, look)
+	look = type(look) == "table" and look or {}
 	COLORS = logic.merge_palette(COLORS, palette)
 	local line_colors = logic.merge_palette({ bar_line = false, pane_bg = false }, palette)
+	local normal_padding = type(config.window_padding) == "table" and config.window_padding or {}
+	local pictures = look.art and art_files() or {}
 	config.status_update_interval = 1000
 	config.inactive_pane_hsb = DIM_HSB
 
@@ -609,7 +713,8 @@ function M.setup(config, palette)
 		note_focus(window)
 		pcall(write_positions)
 		pcall(write_layout)
-		pcall(update_line, window, line_colors)
+		pcall(update_padding, window, look.column, normal_padding)
+		pcall(update_background, window, line_colors, look, pictures)
 		local now = os.time()
 		local wid = window:window_id()
 		local caps = global_table("session_tracker_caps")
@@ -671,6 +776,8 @@ function M.setup(config, palette)
 			wezterm.GLOBAL.session_tracker_focused = {}
 			wezterm.GLOBAL.session_tracker_drawn = {}
 			wezterm.GLOBAL.session_tracker_caps = {}
+			wezterm.GLOBAL.session_tracker_padding = {}
+			wezterm.GLOBAL.session_tracker_hold = {}
 		end)
 	end)
 
@@ -678,7 +785,21 @@ function M.setup(config, palette)
 	-- bound by hand in ~/.wezterm.lua: EmitEvent("layout-preset-2x2") and so on.
 	for _, name in ipairs(logic.PRESET_NAMES) do
 		wezterm.on("layout-preset-" .. name, function(window, pane)
-			pcall(open_preset, window, pane, name)
+			local id = window:window_id()
+			local function build()
+				pcall(open_preset, window, pane, name)
+				pcall(hold_padding, id, false)
+			end
+			pcall(hold_padding, id, true)
+			local ok, padded = pcall(kit_padding, window)
+			if ok and padded then
+				-- A new tab starts at the size of the padded panes, so take the
+				-- padding off first and wait until that resize is through.
+				pcall(update_padding, window, nil, {})
+				wezterm.time.call_after(0.3, build)
+			else
+				build()
+			end
 		end)
 	end
 
