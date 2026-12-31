@@ -447,7 +447,17 @@ function M.tint_state(rec)
 	return nil
 end
 
-local GRADIENT_TOP, GRADIENT_BOTTOM, GLOW = "#141920", "#0a0c0f", "#2f4d73"
+-- Color between two "#rrggbb" ones: `a` at 0, `b` at 1.
+function M.mix(a, b, part)
+	local out = "#"
+	for i = 2, 6, 2 do
+		local from, to = tonumber(a:sub(i, i + 1), 16), tonumber(b:sub(i, i + 1), 16)
+		out = out .. ("%02x"):format(math.floor(from + (to - from) * part + 0.5))
+	end
+	return out
+end
+
+local GRADIENT_TOP, GRADIENT_BOTTOM, GLOW = "#12161c", "#0c0f13", "#2f4d73"
 
 local function layer(source, width, height, opacity)
 	return {
@@ -472,19 +482,25 @@ function M.look_background(o)
 	end
 	-- The base and the line are wider than the window, because WezTerm fades the
 	-- edges of a layer. own_background knows the kit's layers by this base.
+	-- Keep the layers small: on each change WezTerm computes a new gradient pixel
+	-- by pixel and builds a new texture that has to hold all of them.
 	local base = { Color = o.pane_bg }
 	if o.gradient then
 		base = { Gradient = { colors = { GRADIENT_TOP, GRADIENT_BOTTOM }, orientation = { Linear = { angle = -60 } } } }
 	end
-	local layers = { layer(base, "200%", "200%", 1) }
-	layers[1].vertical_offset = "-50%"
+	local layers = { layer(base, "110%", "110%", 1) }
+	layers[1].vertical_offset = "-5%"
 	if o.gradient then
 		local glow = { colors = { GLOW, o.pane_bg }, orientation = { Radial = { cx = 0.92, cy = 0, radius = 0.7 } } }
 		layers[#layers + 1] = layer({ Gradient = glow }, "100%", "100%", 0.2)
 	end
 	if o.tint then
-		local tint = { colors = { o.tint, o.pane_bg }, orientation = { Linear = { angle = 90 } } }
-		layers[#layers + 1] = layer({ Gradient = tint }, "100%", "100%", 0.08)
+		-- Strongest at the bottom. The same in every column, so a narrow tile will do.
+		local colors = { M.mix(o.pane_bg, o.tint, 0.2), M.mix(o.pane_bg, o.tint, 0.8) }
+		local tint = layer({ Gradient = { colors = colors, orientation = "Vertical" } }, "64px", "100%", 0.08)
+		tint.horizontal_align = "Left"
+		tint.repeat_x = "Repeat"
+		layers[#layers + 1] = tint
 	end
 	if o.art then
 		local art = layer({ File = o.art.file }, o.art.width, o.art.height, 0.08)
@@ -504,7 +520,7 @@ end
 function M.own_background(background)
 	local ok, own = pcall(function()
 		local base = background[1]
-		return base.width == "200%" and base.height == "200%" and base.vertical_offset == "-50%"
+		return base.width == "110%" and base.height == "110%" and base.vertical_offset == "-5%"
 	end)
 	return ok and own
 end
