@@ -4,7 +4,8 @@
 # for the user, also when a turn ends with a question. Never fails loudly:
 # always exits 0.
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=${0%/*} ;; *) HERE=. ;; esac
+HERE=$(cd "$HERE" && pwd)
 . "$HERE/../lib/git-info.sh"
 
 # Play a sound file. Runs detached so a slow player never delays Claude; an
@@ -17,9 +18,34 @@ play_sound() {
   ( "$player" -v "${SESSION_TRACKER_SOUND_VOLUME:-0.4}" "$sound" </dev/null >/dev/null 2>&1 & )
 }
 
+# The state file, from the variables of main. Two ways, the same fields.
+json_plain() {
+  printf '{"state":"%s","repo":"%s","branch":"%s","cwd":"%s","session_id":"%s","ts":%s,"since":%s%s%s}\n' \
+    "$state" "$GIT_REPO" "$GIT_BRANCH" "$cwd" "$sid" "$now" "$since" \
+    "${finished:+,\"done\":true}" "${task:+,\"task\":\"$task\"}"
+}
+json_with_jq() {
+  jq -nc --arg state "$state" --arg repo "$GIT_REPO" \
+    --arg branch "$GIT_BRANCH" --arg cwd "$cwd" --arg sid "$sid" \
+    --arg ts "$now" --arg since "$since" --arg finished "$finished" --arg task "$task" \
+    '{state:$state, repo:$repo, branch:$branch, cwd:$cwd, session_id:$sid, ts:($ts|tonumber), since:($since|tonumber)}
+     + (if $finished == "1" then {done:true} else {} end)
+     + (if $task != "" then {task:$task} else {} end)'
+}
+
 main() {
   [ -n "${WEZTERM_PANE:-}" ] || return 0
-  input=$(cat) || return 0
+  dir=${SESSION_TRACKER_STATE_DIR:-$HOME/.claude/state/panes}
+  file="$dir/$WEZTERM_PANE.json"
+  rang_file="$dir/$WEZTERM_PANE.rang"
+  num_file="$dir/$WEZTERM_PANE.num"
+
+  # This runs around every tool call, so it starts as few processes as it can: the
+  # old state is read here and parsed by the same jq that reads the event.
+  old=""
+  if [ -f "$file" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do old=$old$line; done 2>/dev/null < "$file"
+  fi
 
   # Unit separator is a non-whitespace IFS, so empty fields survive `read`.
   us=$(printf '\037')
@@ -30,7 +56,10 @@ main() {
   # scheduled wakeups). A background shell is left out: a dev server never ends.
   # task: the name in "/phylactery <task>", which picks a saved task up. With
   # more words after it, only a name with a dash counts ("save this" is no name).
-  fields=$(printf '%s' "$input" | jq -r '
+  # The last three: state and `since` of the old file (empty when it is missing or
+  # corrupt), and the time. Each field ends at its first newline or separator:
+  # one in a folder name would shift or lose the fields after it.
+  fields=$(jq -r --arg old "$old" '
     def ask:
       (.last_assistant_message // "" | tostring)
       | gsub("(?s)```.*?```"; "") | gsub("`[^`\n]*`"; "") | gsub("https?://[^\\s)]+"; "")
@@ -46,12 +75,14 @@ main() {
          // {t: ""}) | .t;
     def flag(f): if (try f catch false) then "1" else "" end;
     (.hook_event_name // "") as $ev
+    | ($old | try fromjson catch {} | if type == "object" then . else {} end) as $was
     | [$ev, .session_id // "", .cwd // "", .notification_type // "", .agent_id // "", .tool_name // "",
        .source // "", flag(.stop_hook_active == true),
        (if $ev == "Stop" then flag(ask) else "" end), (if $ev == "Stop" then flag(pending) else "" end),
-       (if $ev == "UserPromptSubmit" then task else "" end)]
-    | join("\u001f")' 2>/dev/null) || return 0
-  IFS=$us read -r event sid cwd ntype agent tool source again ask pending task <<EOF
+       (if $ev == "UserPromptSubmit" then task else "" end),
+       ($was.state // "" | tostring), ($was.since // "" | tostring), (now | floor)]
+    | map(tostring | split("\n")[0] // "" | split("\u001f")[0] // "") | join("\u001f")' 2>/dev/null) || return 0
+  IFS=$us read -r event sid cwd ntype agent tool source again ask pending task old_state old_since now <<EOF
 $fields
 EOF
   [ -n "$event" ] || return 0
@@ -60,7 +91,10 @@ EOF
   if [ -n "$agent" ]; then
     case "$event" in
       PermissionRequest|Notification) ;;
-      *) return 0 ;;
+      *)
+        # It may have changed files: the status line must count them again.
+        [ -s "$num_file" ] && { printf '' > "$num_file"; } 2>/dev/null
+        return 0 ;;
     esac
   fi
 
@@ -112,18 +146,16 @@ EOF
     *) return 0 ;;
   esac
 
-  dir=${SESSION_TRACKER_STATE_DIR:-$HOME/.claude/state/panes}
-  mkdir -p "$dir" 2>/dev/null || return 0
-  file="$dir/$WEZTERM_PANE.json"
-  rang_file="$dir/$WEZTERM_PANE.rang"
+  [ -d "$dir" ] || mkdir -p "$dir" 2>/dev/null || return 0
 
   if [ "$state" = end ]; then
-    rm -f "$file" "$rang_file"
+    rm -f "$file" "$rang_file" "$num_file"
     return 0
   fi
 
   if [ "$event" = SessionStart ]; then
-    find "$dir" -maxdepth 1 \( -name '*.json' -o -name '*.rang' \) -mtime +7 -delete 2>/dev/null
+    find "$dir" -maxdepth 1 \( -name '*.json' -o -name '*.rang' -o -name '*.num' -o -name '.tmp.*' \) -mtime +7 -delete 2>/dev/null
+    [ -f "$file" ] || old_state=""
   fi
 
   # The picked up task names the tab. It is kept per session, not per pane: /clear
@@ -151,12 +183,7 @@ EOF
   # Remember when the pane entered its current state: keep the old `since`
   # while the state is unchanged, unless this is a new turn end (fresh). A
   # missing or corrupt old file starts fresh.
-  now=$(date +%s)
-  old=$(jq -r '[.state // "", (.since // "" | tostring)] | join("\u001f")' "$file" 2>/dev/null) || old=""
-  IFS=$us read -r old_state old_since <<EOF
-$old
-EOF
-  case $old_since in ''|*[!0-9]*) old_since= ;; esac
+  case $old_since in ''|0?*|*[!0-9]*) old_since= ;; esac
   since=$now
   [ -z "$fresh" ] && [ "$old_state" = "$state" ] && [ -n "$old_since" ] && since=$old_since
 
@@ -173,16 +200,17 @@ EOF
     [ "$rang" -le "$now" ] && [ $((now - rang)) -lt 30 ] && ring=
   fi
 
-  repo=$(git_repo_name "$cwd")
-  branch=$(git_branch "$cwd")
-  tmp=$(mktemp "$dir/.tmp.XXXXXX" 2>/dev/null) || return 0
-  if jq -n --arg state "$state" --arg repo "$repo" \
-       --arg branch "$branch" --arg cwd "$cwd" --arg sid "$sid" \
-       --arg ts "$now" --arg since "$since" --arg finished "$finished" --arg task "$task" \
-       '{state:$state, repo:$repo, branch:$branch, cwd:$cwd, session_id:$sid, ts:($ts|tonumber), since:($since|tonumber)}
-        + (if $finished == "1" then {done:true} else {} end)
-        + (if $task != "" then {task:$task} else {} end)' \
-       > "$tmp" 2>/dev/null; then
+  git_head "$cwd"
+  tmp="$dir/.tmp.$$"
+  umask 077
+  # Plain text needs no escaping, so printf can write it. LC_ALL=C makes the range
+  # below mean the printable ASCII characters in every locale.
+  LC_ALL=C
+  case "$GIT_REPO$GIT_BRANCH$cwd$sid$task" in
+    *[!\ -~]*|*\"*|*\\*) write_json=json_with_jq ;;
+    *) write_json=json_plain ;;
+  esac
+  if { "$write_json" > "$tmp"; } 2>/dev/null; then
     mv -f "$tmp" "$file" 2>/dev/null || { rm -f "$tmp"; return 0; }
   else
     rm -f "$tmp"

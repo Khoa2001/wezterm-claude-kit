@@ -362,6 +362,127 @@ test_job_in_narrow_pane() {
   assert_eq "repo capped, percent stays" "wezterm-claud… │ check 43% │ 41%" "$(line 20)"
 }
 
+# Numbers kept in <pane>.num. cached ROOT: a clone, a state dir $SD and one render,
+# so that 7.num holds "±4" and "↑2". The state file gets
+# an old date, because some shells compare whole seconds.
+cached() {
+  make_clone "$1"; SD=$(new_tmp)
+  echo '{}' > "$SD/7.json"; touch -t 202001010000 "$SD/7.json"
+  plain "$1/api" > /dev/null
+}
+# num_set FIELD VALUE: change one field of 7.num (1 is the time)
+num_set() {
+  awk -v n="$1" -v v="$2" 'BEGIN { FS = OFS = "\037" } { $n = v; print }' "$SD/7.num" > "$SD/n" && mv "$SD/n" "$SD/7.num"
+}
+
+test_numbers_are_kept_a_while() {
+  root=$(new_tmp); cached "$root"
+  assert_eq "private file" 600 "$(stat -f %Lp "$SD/7.num")"
+  num_set 5 70
+  assert_contains "kept numbers are shown" "$(plain "$root/api")" "±71 ↑2"
+  num_set 1 "$(ago 9)"
+  assert_contains "still after 9 seconds" "$(plain "$root/api")" "±71 ↑2"
+  num_set 1 "$(ago 13)"
+  assert_contains "counted again after 12" "$(plain "$root/api")" "±4 ↑2"
+  num_set 5 70; num_set 1 "$(ago -60)"
+  assert_contains "a time in the future is not used" "$(plain "$root/api")" "±4 ↑2"
+}
+
+test_numbers_follow_the_hook() {
+  root=$(new_tmp); cached "$root"
+  num_set 5 70; touch -t 203001010000 "$SD/7.json"
+  assert_contains "state file is newer" "$(plain "$root/api")" "±4"
+  assert_eq "not kept then" "" "$(tr -cd '\037' < "$SD/7.num")"
+  touch -t 202001010000 "$SD/7.json"; plain "$root/api" > /dev/null
+  num_set 5 70
+  printf '{"hook_event_name":"PostToolUse","session_id":"s1","agent_id":"a1","cwd":"/"}' |
+    WEZTERM_PANE=7 SESSION_TRACKER_STATE_DIR="$SD" sh "$HERE/../hooks/track-state.sh"
+  assert_eq "a subagent tool empties it" "" "$(cat "$SD/7.num")"
+  assert_contains "and it is counted again" "$(plain "$root/api")" "±4"
+}
+
+# A hook that runs while git is being read. A fake git does its part.
+test_numbers_read_during_a_hook_are_not_kept() {
+  root=$(new_tmp); make_clone "$root"; mkdir "$root/bin"; real=$(command -v git)
+  for act in ": > \"\$SD/7.num\"" "touch -t 203001010000 \"\$SD/7.json\""; do
+    SD=$(new_tmp); export SD
+    printf '#!/bin/sh\ncase "$*" in *numstat*) %s ;; esac\nexec %s "$@"\n' "$act" "$real" > "$root/bin/git"
+    chmod +x "$root/bin/git"
+    assert_contains "shown: $act" "$(PATH="$root/bin:$PATH" plain "$root/api")" "±4 ↑2"
+    assert_eq "not kept: $act" "" "$(tr -cd '\037' < "$SD/7.num")"
+  done
+}
+
+test_numbers_of_another_place_are_not_used() {
+  root=$(new_tmp); cached "$root"
+  for pair in '2 s2' '3 /elsewhere' '4 main' '9 en' '5 x' '6 08'; do
+    num_set 5 70; num_set "${pair% *}" "${pair#* }"
+    assert_contains "field $pair" "$(plain "$root/api")" "±4 ↑2"
+  done
+  printf 'junk\n' > "$SD/7.num"
+  assert_contains "junk" "$(plain "$root/api")" "±4 ↑2"
+}
+
+test_numbers_kept_with_empty_fields() {
+  d=$(new_tmp); SD=$(new_tmp)
+  git init -q -b topic "$d/solo"; git -C "$d/solo" commit -q --allow-empty -m i
+  first=$(render "$d/solo")
+  assert_eq "no ahead: same line from the file" "$first" "$(render "$d/solo")"
+  assert_contains "file is complete" "$(cat "$SD/7.num")" "end"
+  mkdir "$d/plain"; first=$(render "$d/plain")
+  assert_eq "no repo: same line from the file" "$first" "$(render "$d/plain")"
+  NOPANE=1 plain "$d/solo" > /dev/null
+  assert_eq "no pane, no file" "7.num" "$(ls "$SD")"
+}
+
+test_unwritable_state_dir_is_harmless() {
+  root=$(new_tmp); make_clone "$root"; SD=$(new_tmp); chmod 500 "$SD"
+  out=$(plain "$root/api" 2>&1)
+  chmod 700 "$SD"
+  assert_eq "whole line, no error" "api feat/auth-token │ ±4 ↑2 │ 41%" "$out"
+}
+
+test_bad_input_loses_only_the_bad_field() {
+  d=$(new_tmp); mkdir "$d/api"; SD=$(new_tmp); printf '2\n' > "$SD/7.pos"
+  line() { printf '%s' "$1" | WEZTERM_PANE=7 SESSION_TRACKER_COLS=200 SESSION_TRACKER_STATE_DIR="$SD" sh "$SL" 2>&1 | strip_ansi; }
+  # The JSON goes through a variable: bash 3.2 expands its braces inside "$(... "{,}")".
+  for bad in '"model":"x"' '"model":{"id":"m"},"session_id":{"a":1}' '"model":[1]'; do
+    json="{$bad,\"workspace\":{\"current_dir\":\"$d/api\"},\"context_window\":{\"used_percentage\":41}}"
+    assert_contains "$bad" "$(line "$json")" "api │ 41%"
+  done
+  for ch in '\n' '\u001f'; do
+    json="{\"cwd\":\"/a${ch}b\",\"session_id\":\"x${ch}y\",\"context_window\":{\"used_percentage\":41}}"
+    assert_eq "$ch in the folder name" "2 a │ 41%" "$(line "$json" | sed 's/[^ -~│]//g')"
+  done
+  json="{\"cwd\":\"$d/api\",\"context_window\":7}"
+  assert_contains "percent of a wrong type" "$(line "$json")" "api"
+  assert_contains "not JSON: the badge stays" "$(line 'nope')" "2"
+}
+
+# git_head must say what the two single helpers say.
+test_git_head_equals_the_helpers() {
+  . "$HERE/../lib/git-info.sh"
+  root=$(new_tmp); make_clone "$root"; a="$root/api"
+  mkdir "$a/sub" "$root/none"; ln -s "$a" "$root/link"
+  git -C "$a" worktree add -q -b feat/y "$root/wt"
+  git -C "$a" worktree add -q --detach "$root/loose"
+  git init -q -b main "$root/fresh"
+  git -C "$a" worktree add -q -b same "$root/tagged"; git -C "$a" tag same
+  git -C "$a" worktree add -q -b origin "$root/remote" 2>/dev/null
+  git clone -q "$a" "$root/stray"; git -C "$root/stray" update-ref refs/tags/HEAD HEAD
+  git init -q --bare "$root/bare.git"
+  git init -q -b main "$root/super"
+  git -C "$root/super" -c protocol.file.allow=always submodule --quiet add "$root/origin" mod
+  for d in "$a" "$a/sub" "$root/link" "$root/wt" "$root/loose" "$root/fresh" "$root/tagged" "$root/remote" "$root/stray" \
+    "$root/bare.git" "$root/super/mod" "$a/.git" "$root/none" /nonexistent ""; do
+    git_head "$d"
+    assert_eq "git_head ${d#"$root"/}" "$(git_repo_name "$d")|$(git_branch "$d")" "$GIT_REPO|$GIT_BRANCH"
+  done
+  assert_eq "ahead" 2 "$(git_ahead_of_default "$a")"
+  git -C "$a" remote set-head origin -d
+  assert_eq "ahead with no default set" 2 "$(git_ahead_of_default "$a")"
+}
+
 for t in test_job_states test_job_end_shown_for_a_while test_job_colors \
   test_job_only_of_this_session_or_pane test_job_gone_or_number_used_again test_job_inside_waits \
   test_job_several test_job_faults_show_nothing test_job_in_narrow_pane test_pane_number test_shows_repo_branch_diff_ahead test_no_state_dot \
@@ -370,7 +491,15 @@ for t in test_job_states test_job_end_shown_for_a_while test_job_colors \
   test_worktree_shows_main_repo_name test_no_model_name_tint_kept \
   test_ctx_has_no_bar test_ctx_color_follows_thresholds \
   test_ctx_shows_percent_only test_wide_pane_keeps_everything test_narrow_pane_drops_diff_first \
-  test_narrower_pane_shortens_then_drops_branch_then_caps_repo test_short_and_unprefixed_names_kept test_ctx_segment_omitted_without_percentage; do
+  test_narrower_pane_shortens_then_drops_branch_then_caps_repo test_short_and_unprefixed_names_kept test_ctx_segment_omitted_without_percentage \
+  test_numbers_are_kept_a_while \
+  test_numbers_follow_the_hook \
+  test_numbers_read_during_a_hook_are_not_kept \
+  test_numbers_of_another_place_are_not_used \
+  test_numbers_kept_with_empty_fields \
+  test_unwritable_state_dir_is_harmless \
+  test_bad_input_loses_only_the_bad_field \
+  test_git_head_equals_the_helpers; do
   ( "$t" )
 done
 finish
