@@ -583,6 +583,68 @@ test_unsaved_state_is_silent() {
   assert_eq "no ring" 0 "$(rings 0)"
 }
 
+test_odd_paths_are_kept_whole() {
+  base=$(new_tmp)
+  for name in 'a "b" c' 'back\slash' 'bài tập' "it's 100% \$HOME"; do
+    SD=$(new_tmp); mkdir "$base/$name"
+    jq -nc --arg d "$base/$name" '{hook_event_name:"Stop",session_id:"s1",cwd:$d}' |
+      WEZTERM_PANE=7 SESSION_TRACKER_STATE_DIR="$SD" sh "$HOOK"
+    assert_eq "cwd $name" "$base/$name" "$(jq -r .cwd "$SD/7.json")"
+    assert_eq "types $name" "number number true" "$(jq -r '"\(.ts|type) \(.since|type) \(.done)"' "$SD/7.json")"
+  done
+}
+
+test_newline_in_a_path_keeps_the_file_valid() {
+  for ch in '\n' '\u001f'; do
+    SD=$(new_tmp)
+    CWD="/a${ch}b" fire Stop
+    assert_eq "record with $ch" "idle s1 /a number number" "$(jq -r '"\(.state) \(.session_id) \(.cwd) \(.ts|type) \(.since|type)"' "$SD/7.json")"
+  done
+}
+
+test_state_file_is_private_and_nothing_stays_behind() {
+  SD=$(new_tmp)
+  out=$(fire Stop 2>&1)
+  assert_eq "prints nothing" "" "$out"
+  assert_eq "mode" 600 "$(stat -f %Lp "$SD/7.json")"
+  assert_eq "only the state file" "7.json" "$(ls -A "$SD")"
+}
+
+test_unreadable_old_file_keeps_the_event() {
+  SD=$(new_tmp)
+  echo '{"state":"idle","since":5}' > "$SD/7.json"; chmod 000 "$SD/7.json"
+  out=$(fire PostToolUse 2>&1)
+  assert_eq "no output" "" "$out"
+  assert_eq "state written" working "$(state)"
+}
+
+test_since_starts_again_after_a_week() {
+  SD=$(new_tmp)
+  echo '{"state":"idle","since":5}' > "$SD/7.json"
+  touch -t "$(date -v-10d +%Y%m%d%H%M)" "$SD/7.json"
+  fire SessionStart
+  assert_eq "pruned state gives no since" 1 "$([ "$(jq .since "$SD/7.json")" -gt 5 ] && echo 1)"
+}
+
+test_reads_a_state_file_of_many_lines() {
+  SD=$(new_tmp)
+  printf '{\n  "state": "working",\n  "since": 5\n}\n' > "$SD/7.json"
+  fire PostToolUse
+  assert_eq "since kept" 5 "$(jq .since "$SD/7.json")"
+}
+
+test_number_and_stray_files_are_cleaned() {
+  SD=$(new_tmp)
+  for f in 99.num .tmp.abc; do echo x > "$SD/$f"; touch -t "$(date -v-10d +%Y%m%d%H%M)" "$SD/$f"; done
+  echo x > "$SD/7.num"; echo x > "$SD/.tmp.new"
+  fire SessionStart
+  assert_file_missing "old numbers" "$SD/99.num"
+  assert_file_missing "old stray file" "$SD/.tmp.abc"
+  assert_file_exists "new stray file may be in use" "$SD/.tmp.new"
+  fire SessionEnd
+  assert_file_missing "numbers go with the session" "$SD/7.num"
+}
+
 for t in test_maps_working_events test_maps_needs_you_events \
   test_notification_other_type_keeps_state test_stop_and_sessionstart_are_idle \
   test_sessionend_removes_file test_subagent_event_ignored_after_stop \
@@ -599,7 +661,14 @@ for t in test_maps_working_events test_maps_needs_you_events \
   test_sessionstart_is_not_done test_pending_work_is_not_done \
   test_each_stop_gets_a_new_since test_interrupt \
   test_phylactery_names_the_task test_task_lives_with_its_session \
-  test_unwritable_task_dir_is_harmless; do
+  test_unwritable_task_dir_is_harmless \
+  test_odd_paths_are_kept_whole \
+  test_newline_in_a_path_keeps_the_file_valid \
+  test_state_file_is_private_and_nothing_stays_behind \
+  test_unreadable_old_file_keeps_the_event \
+  test_since_starts_again_after_a_week \
+  test_reads_a_state_file_of_many_lines \
+  test_number_and_stray_files_are_cleaned; do
   ( "$t" )
 done
 

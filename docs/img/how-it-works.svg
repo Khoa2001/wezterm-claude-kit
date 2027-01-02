@@ -24,5 +24,5 @@
 <rect x="706" y="30" width="270" height="82" rx="8" fill="#1f1d2e" stroke="#757477"/><text x="720" y="54" fill="#e0def4" font-size="13" font-weight="bold" text-anchor="start" xml:space="preserve">3a. Status line</text><text x="720" y="72" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">branch, changes, scripts, context</text>
 <rect x="706" y="120" width="270" height="82" rx="8" fill="#1f1d2e" stroke="#757477"/><text x="720" y="144" fill="#e0def4" font-size="13" font-weight="bold" text-anchor="start" xml:space="preserve">3b. WezTerm window</text><text x="720" y="162" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">tab titles, dots, usage, tint</text>
 <text x="24" y="238" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">The hooks write the files and play a sound when a session needs you. The WezTerm window reads the files.</text>
-<text x="24" y="256" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">The status line reads live git, its pane number and progress files of scripts. Nothing runs in the background.</text>
+<text x="24" y="256" fill="#7f7c8f" font-size="11" text-anchor="start" xml:space="preserve">The status line reads git, its pane number and progress files of scripts. Nothing runs in the background.</text>
 </svg>

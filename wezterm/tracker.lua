@@ -494,6 +494,9 @@ local function wipe_state_files()
 		for _, path in ipairs(wezterm.glob(state_dir() .. "/*.rang")) do
 			os.remove(path)
 		end
+		for _, path in ipairs(wezterm.glob(state_dir() .. "/*.num")) do
+			os.remove(path)
+		end
 	end)
 end
 
